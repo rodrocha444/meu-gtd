@@ -571,7 +571,7 @@ export function reconcileNoteFoldersWithLocal(
   return applyPendingMutationsToNoteFolders(reconciledFolders);
 }
 
-let isSyncRunning = false;
+let inFlightSyncPromise: Promise<SyncResult> | null = null;
 
 export interface SyncResult {
   success: boolean;
@@ -593,17 +593,9 @@ export async function performFullSync(
   currentLocalFolders: UINoteFolder[] = [],
   currentLocalNotes: UINote[] = []
 ): Promise<SyncResult> {
-  // Evita concorrência de sincronizações simultâneas
-  if (isSyncRunning) {
-    return {
-      success: true,
-      offline: false,
-      pushedCount: 0,
-      lists: currentLocalLists,
-      tasks: currentLocalTasks,
-      noteFolders: currentLocalFolders,
-      notes: currentLocalNotes,
-    };
+  // Reutiliza a sincronização em andamento para evitar concorrência e retorno obsoleto
+  if (inFlightSyncPromise) {
+    return inFlightSyncPromise;
   }
 
   // Verificação rápida de conexão do navegador
@@ -619,50 +611,53 @@ export async function performFullSync(
     };
   }
 
-  isSyncRunning = true;
-  try {
-    // 1. PUSH: Envia todas as alterações pendentes da fila para o Turso
-    const pushedCount = await pushPendingMutations();
+  inFlightSyncPromise = (async () => {
+    try {
+      // 1. PUSH: Envia todas as alterações pendentes da fila para o Turso
+      const pushedCount = await pushPendingMutations();
 
-    // 2. PULL: Baixa versão atualizada da nuvem
-    const [remoteLists, remoteTasks, remoteFolders, remoteNotes] = await Promise.all([
-      fetchListsFromDb(),
-      fetchTasksFromDb(),
-      fetchNoteFoldersFromDb().catch(() => []),
-      fetchNotesFromDb().catch(() => []),
-    ]);
+      // 2. PULL: Baixa versão atualizada da nuvem
+      const [remoteLists, remoteTasks, remoteFolders, remoteNotes] = await Promise.all([
+        fetchListsFromDb(),
+        fetchTasksFromDb(),
+        fetchNoteFoldersFromDb().catch(() => []),
+        fetchNotesFromDb().catch(() => []),
+      ]);
 
-    // 3. RECONCILE: Mescla com Last-Write-Wins e proteção contra dados perdidos
-    const mergedLists = reconcileListsWithLocal(remoteLists, currentLocalLists);
-    const mergedTasks = reconcileTasksWithLocal(remoteTasks, currentLocalTasks);
-    const mergedFolders = reconcileNoteFoldersWithLocal(
-      remoteFolders,
-      currentLocalFolders
-    );
-    const mergedNotes = reconcileNotesWithLocal(remoteNotes, currentLocalNotes);
+      // 3. RECONCILE: Mescla com Last-Write-Wins e proteção contra dados perdidos
+      const mergedLists = reconcileListsWithLocal(remoteLists, currentLocalLists);
+      const mergedTasks = reconcileTasksWithLocal(remoteTasks, currentLocalTasks);
+      const mergedFolders = reconcileNoteFoldersWithLocal(
+        remoteFolders,
+        currentLocalFolders
+      );
+      const mergedNotes = reconcileNotesWithLocal(remoteNotes, currentLocalNotes);
 
-    return {
-      success: true,
-      offline: false,
-      pushedCount,
-      lists: mergedLists,
-      tasks: mergedTasks,
-      noteFolders: mergedFolders,
-      notes: mergedNotes,
-    };
-  } catch (err: unknown) {
-    console.warn('Falha na sincronização com o banco remoto (permanece offline):', err);
-    return {
-      success: false,
-      offline: true,
-      pushedCount: 0,
-      lists: currentLocalLists,
-      tasks: currentLocalTasks,
-      noteFolders: currentLocalFolders,
-      notes: currentLocalNotes,
-      error: err,
-    };
-  } finally {
-    isSyncRunning = false;
-  }
+      return {
+        success: true,
+        offline: false,
+        pushedCount,
+        lists: mergedLists,
+        tasks: mergedTasks,
+        noteFolders: mergedFolders,
+        notes: mergedNotes,
+      };
+    } catch (err: unknown) {
+      console.warn('Falha na sincronização com o banco remoto (permanece offline):', err);
+      return {
+        success: false,
+        offline: true,
+        pushedCount: 0,
+        lists: currentLocalLists,
+        tasks: currentLocalTasks,
+        noteFolders: currentLocalFolders,
+        notes: currentLocalNotes,
+        error: err,
+      };
+    } finally {
+      inFlightSyncPromise = null;
+    }
+  })();
+
+  return inFlightSyncPromise;
 }

@@ -220,3 +220,19 @@ export function countChecklistInContent(content: string): {
 
   return { total: 0, completed: 0 };
 }
+
+/**
+ * Desmarca todos os itens de checklist (Markdown e HTML) em um conteúdo,
+ * preservando o texto, a indentação e os demais blocos.
+ */
+export function resetChecklistsInContent(content: string): string {
+  if (!content) return content;
+
+  return content
+    .replace(/^(\s*[-*]\s*\[)[xX](\])/gm, '$1 $2')
+    .replace(/data-checked="true"/gi, 'data-checked="false"')
+    .replace(
+      /(class="[^"]*\bchecklist-toggle\b[^"]*?)\s*\bis-checked\b([^"]*")/gi,
+      '$1$2'
+    );
+}

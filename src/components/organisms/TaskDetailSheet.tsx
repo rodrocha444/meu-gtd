@@ -321,6 +321,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
   };
 
   const handleToggleTaskStatus = () => {
+    void flushSave();
     onToggleStatus(
       selectedTask,
       selectedTask.status === 'completed' ? 'pending' : 'completed'

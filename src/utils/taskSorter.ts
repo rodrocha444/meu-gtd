@@ -9,6 +9,40 @@ export function getStartOfDay(timestamp: number): number {
   return date.getTime();
 }
 
+function comparePendingFirst(a: UITask, b: UITask): number {
+  if ((a.status === 'pending') !== (b.status === 'pending')) {
+    return a.status === 'pending' ? -1 : 1;
+  }
+  return 0;
+}
+
+function comparePriorityDesc(a: UITask, b: UITask): number {
+  return b.priority - a.priority;
+}
+
+function compareDueDay(a: UITask, b: UITask): number {
+  const hasDateA = a.dueDate !== null;
+  const hasDateB = b.dueDate !== null;
+
+  if (hasDateA && hasDateB) {
+    return getStartOfDay(a.dueDate!) - getStartOfDay(b.dueDate!);
+  }
+  if (hasDateA && !hasDateB) {
+    return -1;
+  }
+  if (!hasDateA && hasDateB) {
+    return 1;
+  }
+  return 0;
+}
+
+function compareDueTimestamp(a: UITask, b: UITask): number {
+  if (a.dueDate !== null && b.dueDate !== null) {
+    return a.dueDate - b.dueDate;
+  }
+  return 0;
+}
+
 /**
  * Ordenação principal de tarefas (TickTick + GTD):
  * 1. Status: pendentes antes de concluídas
@@ -18,41 +52,30 @@ export function getStartOfDay(timestamp: number): number {
  * 5. Desempate: horário exato da dueDate (mais cedo primeiro) -> sortOrder / ordem de criação
  */
 export function compareTasksByDayThenPriority(a: UITask, b: UITask): number {
-  // 1. Pendentes antes de Concluídas
-  if ((a.status === 'pending') !== (b.status === 'pending')) {
-    return a.status === 'pending' ? -1 : 1;
-  }
+  return (
+    comparePendingFirst(a, b) ||
+    compareDueDay(a, b) ||
+    comparePriorityDesc(a, b) ||
+    compareDueTimestamp(a, b) ||
+    a.sortOrder - b.sortOrder
+  );
+}
 
-  // 2. Ordenação por dia (data de vencimento)
-  const hasDateA = a.dueDate !== null;
-  const hasDateB = b.dueDate !== null;
-
-  if (hasDateA && hasDateB) {
-    const dayA = getStartOfDay(a.dueDate!);
-    const dayB = getStartOfDay(b.dueDate!);
-    if (dayA !== dayB) {
-      return dayA - dayB;
-    }
-  } else if (hasDateA && !hasDateB) {
-    // Tarefa com data vem antes de tarefa sem data
-    return -1;
-  } else if (!hasDateA && hasDateB) {
-    // Tarefa sem data vem depois de tarefa com data
-    return 1;
-  }
-
-  // 3. Após isso, por prioridade (maior prioridade primeiro: 3 -> 2 -> 1 -> 0)
-  if (a.priority !== b.priority) {
-    return b.priority - a.priority;
-  }
-
-  // 4. Desempate por horário exato no mesmo dia (se ambos tiverem data e horários diferentes)
-  if (a.dueDate !== null && b.dueDate !== null && a.dueDate !== b.dueDate) {
-    return a.dueDate - b.dueDate;
-  }
-
-  // 5. Ordem manual / criação
-  return a.sortOrder - b.sortOrder;
+/**
+ * Ordenação para a lista de Hoje (prioridade acima de data):
+ * 1. Status: pendentes antes de concluídas
+ * 2. Prioridade: maior prioridade primeiro (3 -> 2 -> 1 -> 0)
+ * 3. Data de vencimento: ordem cronológica (atrasadas/mais cedo primeiro; sem data por último)
+ * 4. Desempate: sortOrder / ordem de criação
+ */
+export function compareTasksByPriorityThenDay(a: UITask, b: UITask): number {
+  return (
+    comparePendingFirst(a, b) ||
+    comparePriorityDesc(a, b) ||
+    compareDueDay(a, b) ||
+    compareDueTimestamp(a, b) ||
+    a.sortOrder - b.sortOrder
+  );
 }
 
 /**

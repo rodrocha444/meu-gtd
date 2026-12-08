@@ -25,8 +25,10 @@ import { NativeBridge } from '../lib/native';
 import { NotificationService } from '../lib/notifications';
 import { parseQuickCaptureInput } from '../utils/nlpParser';
 import { calculateNextDueDate } from '../utils/recurrence';
+import { resetChecklistsInContent } from '../utils/markdownConverter';
 import {
   compareTasksByDayThenPriority,
+  compareTasksByPriorityThenDay,
   compareCompletedTasks,
 } from '../utils/taskSorter';
 import { getDefaultNoteFolders, getDefaultNotes } from '../utils/notesDefaults';
@@ -51,7 +53,6 @@ import { NoteEditorSheet } from './organisms/NoteEditorSheet';
 import { TrashView } from './organisms/TrashView';
 import { QuickCaptureBar } from './organisms/QuickCaptureBar';
 import { TaskDetailSheet } from './organisms/TaskDetailSheet';
-import { TriageSheet } from './organisms/TriageSheet';
 import { isExpiredTrash } from '../utils/trash';
 import type { ProjectStat } from './molecules/ProjectCard';
 import type { UIList, UITask, SmartViewId } from '../types/task';
@@ -151,6 +152,16 @@ function saveNotesCache(folders: UINoteFolder[], notes: UINote[]) {
   }
 }
 
+function hasPendingInboxTasks(taskList: UITask[]): boolean {
+  return taskList.some(
+    (t) =>
+      !t.deletedAt &&
+      !t.parentTaskId &&
+      t.status === 'pending' &&
+      t.listId === 'inbox'
+  );
+}
+
 /**
  * Componente Principal da Aplicação (TickTick Core + Método GTD + Calendário & Repetições)
  * Orquestrador estruturado segundo Atomic Design com arquitetura Offline-First (Local-First)
@@ -168,13 +179,10 @@ export const TaskManagerApp: React.FC = () => {
     return !raw;
   });
   const hasUserSelectedViewRef = useRef(false);
-  const [activeView, setActiveView] = useState<SmartViewId>(() => {
-    const cached = loadCachedTasks();
-    const hasInboxTasks = cached.some(
-      (t) => t.parentTaskId === null && t.status === 'pending' && t.listId === 'inbox'
-    );
-    return hasInboxTasks ? 'inbox' : 'today';
-  });
+  const hasResolvedInitialSyncRef = useRef(false);
+  const [activeView, setActiveView] = useState<SmartViewId>(() =>
+    hasPendingInboxTasks(tasks) ? 'inbox' : 'today'
+  );
   const [viewLayout, setViewLayout] = useState<'list' | 'calendar'>('list');
 
   // Refs para dados mais recentes durante sincronização assíncrona
@@ -191,7 +199,6 @@ export const TaskManagerApp: React.FC = () => {
 
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [triageTask, setTriageTask] = useState<UITask | null>(null);
   const [quickInput, setQuickInput] = useState<string>('');
   const [syncState, setSyncState] = useState<'synced' | 'syncing' | 'offline'>(() => {
     return typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'synced';
@@ -353,11 +360,11 @@ export const TaskManagerApp: React.FC = () => {
           setTasks(result.tasks);
           saveCache(result.lists, result.tasks);
 
-          if (!hasUserSelectedViewRef.current) {
-            const hasInboxTasks = result.tasks.some(
-              (t) => t.parentTaskId === null && t.status === 'pending' && t.listId === 'inbox'
-            );
-            setActiveView(hasInboxTasks ? 'inbox' : 'today');
+          if (!hasUserSelectedViewRef.current && !hasResolvedInitialSyncRef.current) {
+            hasResolvedInitialSyncRef.current = true;
+            setActiveView(hasPendingInboxTasks(result.tasks) ? 'inbox' : 'today');
+          } else {
+            hasResolvedInitialSyncRef.current = true;
           }
         }
         if (result.noteFolders && result.notes) {
@@ -548,6 +555,9 @@ export const TaskManagerApp: React.FC = () => {
         if (activeView === 'completed') {
           return compareCompletedTasks(a, b);
         }
+        if (activeView === 'today') {
+          return compareTasksByPriorityThenDay(a, b);
+        }
         return compareTasksByDayThenPriority(a, b);
       });
   }, [tasks, activeView]);
@@ -665,9 +675,6 @@ export const TaskManagerApp: React.FC = () => {
 
     if (selectedTaskId && tasks.some((t) => t.id === selectedTaskId && t.listId === targetId)) {
       setSelectedTaskId(null);
-    }
-    if (triageTask && triageTask.listId === targetId) {
-      setTriageTask(null);
     }
     if (taskToDelete && taskToDelete.listId === targetId) {
       setTaskToDelete(null);
@@ -1032,22 +1039,12 @@ export const TaskManagerApp: React.FC = () => {
     if (selectedTaskId === targetId) {
       setSelectedTaskId(null);
     }
-    if (triageTask?.id === targetId) {
-      setTriageTask(null);
-    }
     if (taskToComplete?.id === targetId) {
       setTaskToComplete(null);
     }
 
     if (taskToDelete.listId === 'inbox' && activeView === 'inbox') {
-      const remainingPendingInbox = updatedTasks.filter(
-        (t) =>
-          !t.deletedAt &&
-          t.parentTaskId === null &&
-          t.status === 'pending' &&
-          t.listId === 'inbox'
-      ).length;
-      if (remainingPendingInbox === 0) {
+      if (!hasPendingInboxTasks(updatedTasks)) {
         setActiveView('today');
         setRecurrenceBanner('Inbox zerado! Mostrando tarefas de Hoje.');
       }
@@ -1221,51 +1218,6 @@ export const TaskManagerApp: React.FC = () => {
     void triggerSync();
   };
 
-  // Promover Tarefa Multi-etapas da Inbox para Projeto GTD
-  const handlePromoteTaskToProject = (task: UITask) => {
-    const now = Date.now();
-    void NativeBridge.hapticTaskComplete();
-    const newProjId = `proj-${now}`;
-    const newProj: UIList = {
-      id: newProjId,
-      name: task.title,
-      color: '#ec4899',
-      icon: 'folder',
-      isGtdSystem: false,
-      sortOrder: lists.length + 1,
-      createdAt: now,
-    };
-
-    const subtasks = tasks.filter((t) => t.parentTaskId === task.id);
-
-    setTasks((prev) =>
-      prev
-        .filter((t) => t.id !== task.id)
-        .map((t) =>
-          t.parentTaskId === task.id
-            ? { ...t, parentTaskId: null, listId: newProjId, updatedAt: now }
-            : t
-        )
-    );
-
-    setLists((prev) => [...prev, newProj]);
-    setTriageTask(null);
-    setSelectedTaskId(null);
-    setActiveView(newProjId);
-
-    enqueueMutation({ type: 'CREATE_LIST', list: newProj, createdAt: now });
-    enqueueMutation({ type: 'DELETE_TASK', taskId: task.id, deletedAt: now });
-    for (const sub of subtasks) {
-      enqueueMutation({
-        type: 'UPDATE_TASK',
-        taskId: sub.id,
-        updates: { parentTaskId: null, listId: newProjId },
-        updatedAt: now,
-      });
-    }
-    void triggerSync();
-  };
-
   const selectedTask = useMemo(
     () => tasks.find((t) => t.id === selectedTaskId) ?? null,
     [tasks, selectedTaskId]
@@ -1282,6 +1234,11 @@ export const TaskManagerApp: React.FC = () => {
     return map;
   }, [lists]);
 
+  const currentCustomProject = useMemo(
+    () => lists.find((l) => !l.isGtdSystem && l.id === activeView) ?? null,
+    [lists, activeView]
+  );
+
   // Submeter Quick Capture com Parser NLP
   const handleQuickAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1289,14 +1246,7 @@ export const TaskManagerApp: React.FC = () => {
     const finalTitle = parsed.cleanTitle || quickInput.trim();
     if (!finalTitle) return;
 
-    let resolvedListId =
-      activeView === 'today' ||
-      activeView === 'next_days' ||
-      activeView === 'next_7_days' ||
-      activeView === 'calendar' ||
-      activeView === 'completed'
-        ? 'inbox'
-        : activeView;
+    let resolvedListId = currentCustomProject ? currentCustomProject.id : 'inbox';
 
     if (parsed.targetListQuery) {
       const matchedList = lists.find(
@@ -1337,6 +1287,10 @@ export const TaskManagerApp: React.FC = () => {
     setTasks(nextTasks);
     saveCache(listsRef.current, nextTasks);
     setQuickInput('');
+    if (!currentCustomProject) {
+      setViewLayout('list');
+      handleSelectView('inbox');
+    }
     void NativeBridge.hapticLightImpact();
     void NotificationService.scheduleTaskReminders(newTask);
     enqueueMutation({ type: 'CREATE_TASK', task: newTask, createdAt: now });
@@ -1353,29 +1307,47 @@ export const TaskManagerApp: React.FC = () => {
       void NativeBridge.hapticLightImpact();
     }
 
+    const latestTask =
+      tasksRef.current.find((item) => item.id === task.id) ?? task;
+
     // Se a tarefa é recorrente e está sendo concluída agora:
     if (
       nextStatus === 'completed' &&
-      task.status !== 'completed' &&
-      task.recurrenceRule
+      latestTask.status !== 'completed' &&
+      latestTask.recurrenceRule
     ) {
       const nextDueDate = calculateNextDueDate(
-        task.dueDate,
+        latestTask.dueDate,
         now,
-        task.recurrenceRule,
-        task.recurrenceMode
+        latestTask.recurrenceRule,
+        latestTask.recurrenceMode
       );
 
+      const nextOccurrenceTaskId = `task-${now}-rec`;
       const nextOccurrenceTask: UITask = {
-        ...task,
-        id: `task-${now}-rec`,
+        ...latestTask,
+        id: nextOccurrenceTaskId,
+        description: resetChecklistsInContent(latestTask.description),
         status: 'pending',
         dueDate: nextDueDate,
-        reminders: task.reminders,
+        reminders: latestTask.reminders,
         createdAt: now,
         updatedAt: now,
         completedAt: null,
       };
+
+      const nextSubtasks: UITask[] = tasksRef.current
+        .filter((sub) => sub.parentTaskId === latestTask.id && !sub.deletedAt)
+        .map((sub, index) => ({
+          ...sub,
+          id: `sub-${now}-rec-${index}`,
+          description: resetChecklistsInContent(sub.description),
+          status: 'pending',
+          parentTaskId: nextOccurrenceTaskId,
+          createdAt: now,
+          updatedAt: now,
+          completedAt: null,
+        }));
 
       const formattedNextDate = new Date(nextDueDate).toLocaleDateString('pt-BR', {
         day: '2-digit',
@@ -1384,21 +1356,22 @@ export const TaskManagerApp: React.FC = () => {
       });
 
       const modeDescription =
-        task.recurrenceMode === 'after_completion'
+        latestTask.recurrenceMode === 'after_completion'
           ? 'calculada a partir da conclusão de hoje'
           : 'mantendo a data fixa do calendário';
 
       setRecurrenceBanner(
-        `🔁 Próxima ocorrência de "${task.title}" agendada para ${formattedNextDate} (${modeDescription}).`
+        `🔁 Próxima ocorrência de "${latestTask.title}" agendada para ${formattedNextDate} (${modeDescription}).`
       );
 
-      void NotificationService.cancelTaskReminders(task.id);
+      void NotificationService.cancelTaskReminders(latestTask.id);
       void NotificationService.scheduleTaskReminders(nextOccurrenceTask);
 
       const nextTasks = [
         nextOccurrenceTask,
+        ...nextSubtasks,
         ...tasksRef.current.map((item) =>
-          item.id === task.id
+          item.id === latestTask.id
             ? {
                 ...item,
                 status: 'completed' as const,
@@ -1412,11 +1385,14 @@ export const TaskManagerApp: React.FC = () => {
       setTasks(nextTasks);
       saveCache(listsRef.current, nextTasks);
 
-      // Enfileira atomicamente a criação da próxima ocorrência e a conclusão da atual
+      // Enfileira atomicamente a criação da próxima ocorrência (e subtarefas) e a conclusão da atual
       enqueueMutation({ type: 'CREATE_TASK', task: nextOccurrenceTask, createdAt: now });
+      for (const nextSub of nextSubtasks) {
+        enqueueMutation({ type: 'CREATE_TASK', task: nextSub, createdAt: now });
+      }
       enqueueMutation({
         type: 'UPDATE_TASK',
-        taskId: task.id,
+        taskId: latestTask.id,
         updates: {
           status: 'completed',
           completedAt: now,
@@ -1462,14 +1438,7 @@ export const TaskManagerApp: React.FC = () => {
 
     // Se estava na visualização do Inbox e concluiu a última tarefa pendente do Inbox, redireciona para Hoje
     if (activeView === 'inbox' && nextStatus === 'completed' && task.listId === 'inbox') {
-      const remainingPendingInbox = tasks.filter(
-        (t) =>
-          t.parentTaskId === null &&
-          t.status === 'pending' &&
-          t.listId === 'inbox' &&
-          t.id !== task.id
-      ).length;
-      if (remainingPendingInbox === 0) {
+      if (!hasPendingInboxTasks(nextTasks)) {
         setTimeout(() => {
           setActiveView('today');
           setRecurrenceBanner('Inbox zerado! Mostrando tarefas de Hoje.');
@@ -1539,45 +1508,6 @@ export const TaskManagerApp: React.FC = () => {
     void triggerSync();
   };
 
-  // Aplicar Triagem Rápida da Inbox
-  const handleApplyTriage = (
-    taskId: string,
-    updates: Partial<
-      Pick<
-        UITask,
-        | 'listId'
-        | 'priority'
-        | 'dueDate'
-        | 'recurrenceRule'
-        | 'recurrenceMode'
-        | 'reminders'
-      >
-    >
-  ) => {
-    void NativeBridge.hapticSwipeAction();
-    handleUpdateTask(taskId, updates);
-    setTriageTask((prev) => (prev && prev.id === taskId ? { ...prev, ...updates } : prev));
-
-    // Se moveu a última tarefa pendente da Inbox para outra lista, redireciona para Hoje
-    if (
-      activeView === 'inbox' &&
-      updates.listId &&
-      updates.listId !== 'inbox'
-    ) {
-      const remainingPendingInbox = tasks.filter(
-        (t) =>
-          t.parentTaskId === null &&
-          t.status === 'pending' &&
-          t.listId === 'inbox' &&
-          t.id !== taskId
-      ).length;
-      if (remainingPendingInbox === 0) {
-        setActiveView('today');
-        setRecurrenceBanner('Inbox zerado! Mostrando tarefas de Hoje.');
-      }
-    }
-  };
-
   // Adicionar Subtarefa
   const handleAddSubtask = (parentTask: UITask, title: string) => {
     const clean = title.trim();
@@ -1628,11 +1558,6 @@ export const TaskManagerApp: React.FC = () => {
     if (activeView === 'completed') return 'Concluídas';
     return listMap[activeView]?.name ?? 'Inbox';
   }, [appMode, activeFolderId, currentFolder, activeView, listMap]);
-
-  const currentCustomProject = useMemo(
-    () => lists.find((l) => !l.isGtdSystem && l.id === activeView) ?? null,
-    [lists, activeView]
-  );
 
   const isShowingCalendar =
     (activeView === 'calendar' || viewLayout === 'calendar') &&
@@ -1744,11 +1669,6 @@ export const TaskManagerApp: React.FC = () => {
           viewLayout={viewLayout}
           onSetViewLayout={setViewLayout}
           onOpenMobileDrawer={() => setIsMobileDrawerOpen(true)}
-          onOpenTriage={() => {
-            const firstPending = filteredRootTasks.find((t) => t.status === 'pending');
-            if (firstPending) setTriageTask(firstPending);
-          }}
-          hasInboxTasks={filteredRootTasks.length > 0}
           completedCount={completedRootTasks.length}
           onClearCompleted={() => setIsClearCompletedModalOpen(true)}
           currentCustomProject={currentCustomProject}
@@ -1873,17 +1793,6 @@ export const TaskManagerApp: React.FC = () => {
         onDeleteTask={(t) => setTaskToDelete(t)}
         onAddSubtask={handleAddSubtask}
         onDeleteSubtask={handleDeleteSubtask}
-      />
-
-      {/* Bottom Sheet de Triagem Rápida da Inbox */}
-      <TriageSheet
-        triageTask={triageTask}
-        onClose={() => setTriageTask(null)}
-        listSelectOptions={listSelectOptions}
-        onApplyTriage={handleApplyTriage}
-        onPromoteToProject={handlePromoteTaskToProject}
-        onDeleteTask={(t) => setTaskToDelete(t)}
-        setTriageTask={setTriageTask}
       />
 
       {/* Drawer / Sheet de Leitura e Edição da Anotação */}

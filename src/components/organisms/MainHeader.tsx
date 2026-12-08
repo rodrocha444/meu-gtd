@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ArrowRightLeft,
   CalendarRange,
   ListFilter,
   Menu,
@@ -21,8 +20,6 @@ interface MainHeaderProps {
   viewLayout: 'list' | 'calendar';
   onSetViewLayout: (layout: 'list' | 'calendar') => void;
   onOpenMobileDrawer: () => void;
-  onOpenTriage: () => void;
-  hasInboxTasks: boolean;
   completedCount: number;
   onClearCompleted: () => void;
   currentCustomProject?: UIList | null;
@@ -42,8 +39,6 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
   viewLayout,
   onSetViewLayout,
   onOpenMobileDrawer,
-  onOpenTriage,
-  hasInboxTasks,
   completedCount,
   onClearCompleted,
   currentCustomProject,
@@ -195,20 +190,6 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
                 },
               ]}
             />
-          )}
-
-          {appMode === 'tasks' && activeView === 'inbox' && !isShowingCalendar && hasInboxTasks && (
-            <button
-              type="button"
-              aria-label="Triar Inbox"
-              onClick={() => {
-                void NativeBridge.hapticLightImpact();
-                onOpenTriage();
-              }}
-              className="flex items-center justify-center p-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 active:scale-95 transition-all"
-            >
-              <ArrowRightLeft className="w-4 h-4" />
-            </button>
           )}
         </div>
       </div>
