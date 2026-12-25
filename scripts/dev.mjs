@@ -8,10 +8,13 @@ const APP_ID = 'com.meugtd.tasks';
 const VITE_PORT = Number(process.env.VITE_PORT) || 5173;
 const WORKER_PORT = Number(process.env.WORKER_PORT) || 8787;
 const LIVE_URL = `http://localhost:${VITE_PORT}`;
+const LIVE_CHECK_URL = `http://127.0.0.1:${VITE_PORT}`;
 const WORKER_URL = `http://localhost:${WORKER_PORT}`;
+const WORKER_CHECK_URL = `http://127.0.0.1:${WORKER_PORT}`;
 
 const IS_TTY = Boolean(process.stdout.isTTY);
 const STATUS_HEIGHT = 3;
+const USE_PROCESS_GROUP = process.platform !== 'win32';
 
 const ANSI = {
   reset: '\x1b[0m',
@@ -34,6 +37,10 @@ const state = {
 };
 
 let statusEnabled = false;
+let lastRows = 0;
+let resizeTimer = null;
+let renderTimer = null;
+let activeRunChild = null;
 
 function formatBadge(label, status) {
   if (status === 'on' || status === 'external') {
@@ -50,11 +57,14 @@ function truncateAnsi(str, maxVisible) {
   let out = '';
   let i = 0;
   while (i < str.length) {
-    if (str[i] === '\x1b') {
-      const end = str.indexOf('m', i);
-      if (end !== -1) {
-        out += str.slice(i, end + 1);
-        i = end + 1;
+    if (str[i] === '\x1b' && str[i + 1] === '[') {
+      let j = i + 2;
+      while (j < str.length && (str.charCodeAt(j) < 0x40 || str.charCodeAt(j) > 0x7e)) {
+        j++;
+      }
+      if (j < str.length) {
+        out += str.slice(i, j + 1);
+        i = j + 1;
         continue;
       }
     }
@@ -72,74 +82,134 @@ function renderStatusBar() {
   const cols = process.stdout.columns || 80;
   if (rows < STATUS_HEIGHT + 3) return;
 
-  const androidLabel = state.serial && cols >= 52 ? `Android (${state.serial})` : 'Android';
-  const workerLabel = state.worker === 'external' ? `Worker :${WORKER_PORT} (ext)` : `Worker :${WORKER_PORT}`;
+  const compact = cols < 52;
+  const androidLabel = state.serial && !compact ? `Android (${state.serial})` : 'Android';
+  const workerLabel =
+    state.worker === 'external'
+      ? compact
+        ? `Wrk :${WORKER_PORT}(ext)`
+        : `Worker :${WORKER_PORT} (ext)`
+      : compact
+        ? `Wrk :${WORKER_PORT}`
+        : `Worker :${WORKER_PORT}`;
 
   const line1 = ` ${formatBadge(`Vite :${VITE_PORT}`, state.vite)}  ${formatBadge(androidLabel, state.android)}`;
   const busyPart = state.busyLabel ? `  ${ANSI.yellow}[${state.busyLabel}]${ANSI.reset}${ANSI.bgBar}` : '';
   const line2 = ` ${formatBadge(workerLabel, state.worker)}  ${formatBadge(`Web :${VITE_PORT}`, state.web)}${busyPart}`;
 
-  const line3 =
-    ` ${ANSI.cyan}[a]${ANSI.reset}${ANSI.bgBar} android ` +
-    `${ANSI.cyan}[r]${ANSI.reset}${ANSI.bgBar} app ` +
-    `${ANSI.cyan}[s]${ANSI.reset}${ANSI.bgBar} sync+apk ` +
-    `${ANSI.cyan}[w]${ANSI.reset}${ANSI.bgBar} web+worker`;
+  const line3 = compact
+    ? ` ${ANSI.cyan}[a]${ANSI.reset}${ANSI.bgBar}and ` +
+      `${ANSI.cyan}[r]${ANSI.reset}${ANSI.bgBar}app ` +
+      `${ANSI.cyan}[s]${ANSI.reset}${ANSI.bgBar}sync ` +
+      `${ANSI.cyan}[w]${ANSI.reset}${ANSI.bgBar}web ` +
+      `${ANSI.cyan}[q]${ANSI.reset}${ANSI.bgBar}sair`
+    : ` ${ANSI.cyan}[a]${ANSI.reset}${ANSI.bgBar} android ` +
+      `${ANSI.cyan}[r]${ANSI.reset}${ANSI.bgBar} app ` +
+      `${ANSI.cyan}[s]${ANSI.reset}${ANSI.bgBar} sync+apk ` +
+      `${ANSI.cyan}[w]${ANSI.reset}${ANSI.bgBar} web+worker ` +
+      `${ANSI.cyan}[q]${ANSI.reset}${ANSI.bgBar} sair`;
 
   const padLine = (s) => `${ANSI.bgBar}${truncateAnsi(s, cols)}\x1b[K${ANSI.reset}`;
 
-  const scrollBottom = rows - STATUS_HEIGHT;
   process.stdout.write(
     `\x1b7` +
-      `\x1b[1;${scrollBottom}r` +
-      `\x1b[${rows - 2};1H${padLine(line1)}` +
-      `\x1b[${rows - 1};1H${padLine(line2)}` +
-      `\x1b[${rows};1H${padLine(line3)}` +
+      `\x1b[${rows - 2};1H\x1b[2K${padLine(line1)}` +
+      `\x1b[${rows - 1};1H\x1b[2K${padLine(line2)}` +
+      `\x1b[${rows};1H\x1b[2K${padLine(line3)}` +
       `\x1b8`
   );
+}
+
+function scheduleStatusRender() {
+  if (!IS_TTY || !statusEnabled) return;
+  if (renderTimer) clearTimeout(renderTimer);
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    renderStatusBar();
+  }, 150);
+}
+
+function enableScrollRegion(rows) {
+  const scrollBottom = rows - STATUS_HEIGHT;
+  statusEnabled = true;
+  lastRows = rows;
+  process.stdout.write(`${'\n'.repeat(STATUS_HEIGHT)}\x1b[1;${scrollBottom}r\x1b[${scrollBottom};1H`);
+  renderStatusBar();
+}
+
+function clearBarLines(rows) {
+  if (rows < STATUS_HEIGHT + 3) return;
+  let clear = `\x1b[r`;
+  for (let i = STATUS_HEIGHT - 1; i >= 0; i--) {
+    clear += `\x1b[${rows - i};1H\x1b[2K`;
+  }
+  process.stdout.write(clear);
 }
 
 function initStatusBar() {
   if (!IS_TTY) return;
   const rows = process.stdout.rows || 24;
-  if (rows < STATUS_HEIGHT + 3) return;
-  statusEnabled = true;
-  const scrollBottom = rows - STATUS_HEIGHT;
-  process.stdout.write(`${'\n'.repeat(STATUS_HEIGHT)}\x1b[1;${scrollBottom}r\x1b[${scrollBottom};1H`);
-  renderStatusBar();
+  if (rows >= STATUS_HEIGHT + 3) {
+    enableScrollRegion(rows);
+  }
   process.stdout.on('resize', () => {
-    const r = process.stdout.rows || 24;
-    if (r >= STATUS_HEIGHT + 3) {
-      process.stdout.write(`\x1b[1;${r - STATUS_HEIGHT}r`);
-      renderStatusBar();
-    }
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      resizeTimer = null;
+      const r = process.stdout.rows || 24;
+      if (statusEnabled && lastRows >= STATUS_HEIGHT + 3) {
+        clearBarLines(lastRows);
+      }
+      if (r >= STATUS_HEIGHT + 3) {
+        const scrollBottom = r - STATUS_HEIGHT;
+        statusEnabled = true;
+        lastRows = r;
+        process.stdout.write(`\x1b[1;${scrollBottom}r\x1b[${scrollBottom};1H`);
+        renderStatusBar();
+      } else {
+        statusEnabled = false;
+        lastRows = r;
+        process.stdout.write(`\x1b[r`);
+      }
+    }, 80);
   });
 }
 
 function teardownStatusBar() {
+  if (resizeTimer) {
+    clearTimeout(resizeTimer);
+    resizeTimer = null;
+  }
+  if (renderTimer) {
+    clearTimeout(renderTimer);
+    renderTimer = null;
+  }
   if (!IS_TTY || !statusEnabled) return;
   statusEnabled = false;
-  const rows = process.stdout.rows || 24;
+  const rows = process.stdout.rows || lastRows || 24;
   let clear = `\x1b[r`;
   for (let i = STATUS_HEIGHT - 1; i >= 0; i--) {
-    clear += `\x1b[${rows - i};1H\x1b[K`;
+    clear += `\x1b[${rows - i};1H\x1b[2K`;
   }
-  clear += `\x1b[${rows - STATUS_HEIGHT + 1};1H`;
+  clear += `\x1b[${Math.max(1, rows - STATUS_HEIGHT + 1)};1H`;
   process.stdout.write(clear);
 }
 
 function log(msg) {
   process.stdout.write(`${msg}\n`);
-  renderStatusBar();
+  scheduleStatusRender();
 }
 
 function logError(msg) {
   process.stderr.write(`${msg}\n`);
-  renderStatusBar();
+  scheduleStatusRender();
 }
 
 function pipeChildOutput(child, prefix = '') {
   const writeStream = (target, chunk) => {
-    const text = chunk.toString();
+    // Evita que Vite/Wrangler limpem a tela inteira e apaguem a barra de status fixa.
+    const text = chunk.toString().replace(/\x1b\[[23]J|\x1bc/g, '');
+    if (!text) return;
     if (!prefix) {
       target.write(text);
     } else {
@@ -149,10 +219,26 @@ function pipeChildOutput(child, prefix = '') {
         .join('\n');
       target.write(prefixed);
     }
-    renderStatusBar();
+    scheduleStatusRender();
   };
   child.stdout?.on('data', (c) => writeStream(process.stdout, c));
   child.stderr?.on('data', (c) => writeStream(process.stderr, c));
+}
+
+function killChildTree(child) {
+  if (!child || !child.pid || child.killed) return;
+  if (USE_PROCESS_GROUP) {
+    try {
+      process.kill(-child.pid, 'SIGTERM');
+      return;
+    } catch {
+      // Fallback para kill direto
+    }
+  }
+  try {
+    child.kill('SIGTERM');
+  } catch {
+  }
 }
 
 function getOnlineDevices() {
@@ -238,10 +324,19 @@ function runCmd(cmd, args, env) {
     const child = spawn(cmd, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: childEnv(env),
+      detached: USE_PROCESS_GROUP,
     });
+    activeRunChild = child;
     pipeChildOutput(child);
-    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} saiu com código ${code}`))));
-    child.on('error', reject);
+    child.on('exit', (code) => {
+      if (activeRunChild === child) activeRunChild = null;
+      if (code === 0) resolve();
+      else reject(new Error(`${cmd} saiu com código ${code}`));
+    });
+    child.on('error', (err) => {
+      if (activeRunChild === child) activeRunChild = null;
+      reject(err);
+    });
   });
 }
 
@@ -259,6 +354,7 @@ async function main() {
   const vite = spawn('npx', ['vite'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: childEnv(),
+    detached: USE_PROCESS_GROUP,
   });
   pipeChildOutput(vite);
   const viteDone = new Promise((resolve) => vite.once('exit', resolve));
@@ -268,8 +364,11 @@ async function main() {
   });
 
   let worker = null;
+  let cleaningUp = false;
 
   const cleanup = (exitCode = 0) => {
+    if (cleaningUp) return;
+    cleaningUp = true;
     if (process.stdin.isTTY) {
       try {
         process.stdin.setRawMode(false);
@@ -278,26 +377,13 @@ async function main() {
       process.stdin.pause();
     }
     teardownStatusBar();
-    if (worker && !worker.killed) worker.kill('SIGINT');
-    if (!vite.killed) vite.kill('SIGINT');
+    killChildTree(activeRunChild);
+    killChildTree(worker);
+    killChildTree(vite);
     process.exit(exitCode);
   };
-  process.on('SIGINT', () => cleanup());
-  process.on('SIGTERM', () => cleanup());
-
-  await Promise.race([
-    waitForUrl(LIVE_URL, 'Vite'),
-    viteDone.then((code) => {
-      throw new Error(`Vite saiu com código ${code}.`);
-    }),
-  ]);
-  state.vite = 'on';
-  renderStatusBar();
-
-  if (await isUrlUp(`${WORKER_URL}/api/health`)) {
-    state.worker = 'external';
-    renderStatusBar();
-  }
+  process.on('SIGINT', () => cleanup(0));
+  process.on('SIGTERM', () => cleanup(0));
 
   const ensureAndroidSerial = async () => {
     if (state.serial) {
@@ -362,41 +448,44 @@ async function main() {
     await syncAndRun();
   };
 
+  let workerStartPromise = null;
   const startWorker = async () => {
+    if (workerStartPromise) return workerStartPromise;
     if (state.worker !== 'off') return;
-    if (await isUrlUp(`${WORKER_URL}/api/health`)) {
-      state.worker = 'external';
-      log(`[dev] Worker local ativo em ${WORKER_URL}.`);
-      return;
-    }
-    state.worker = 'starting';
-    renderStatusBar();
-    log(`[dev] Subindo Worker local em ${WORKER_URL}...`);
-    worker = spawn('npm', ['run', 'dev:worker'], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: childEnv(),
-    });
-    pipeChildOutput(worker, `${ANSI.dim}[worker] ${ANSI.reset}`);
-    const workerFailure = new Promise((_, reject) => {
-      worker.once('error', reject);
-      worker.once('exit', (code) => {
-        worker = null;
-        state.worker = 'off';
-        reject(new Error(`Worker saiu com código ${code}.`));
+    workerStartPromise = (async () => {
+      if (await isUrlUp(`${WORKER_CHECK_URL}/api/health`)) {
+        state.worker = 'external';
         renderStatusBar();
+        log(`[dev] Worker local ativo em ${WORKER_URL}.`);
+        return;
+      }
+      state.worker = 'starting';
+      renderStatusBar();
+      log(`[dev] Subindo Worker local em ${WORKER_URL}...`);
+      worker = spawn('npm', ['run', 'dev:worker'], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: childEnv(),
+        detached: USE_PROCESS_GROUP,
       });
+      pipeChildOutput(worker, `${ANSI.dim}[worker] ${ANSI.reset}`);
+      const workerFailure = new Promise((_, reject) => {
+        worker.once('error', reject);
+        worker.once('exit', (code) => {
+          worker = null;
+          state.worker = 'off';
+          renderStatusBar();
+          reject(new Error(`Worker saiu com código ${code}.`));
+        });
+      });
+      await Promise.race([waitForUrl(`${WORKER_CHECK_URL}/api/health`, 'Worker'), workerFailure]);
+      state.worker = 'on';
+      renderStatusBar();
+      log(`[dev] Worker local pronto em ${WORKER_URL}.`);
+    })().finally(() => {
+      workerStartPromise = null;
     });
-    await Promise.race([waitForUrl(`${WORKER_URL}/api/health`, 'Worker'), workerFailure]);
-    state.worker = 'on';
-    log(`[dev] Worker local pronto em ${WORKER_URL}.`);
+    return workerStartPromise;
   };
-
-  try {
-    await startWorker();
-  } catch (error) {
-    logError(`[dev] ${error.message}`);
-    cleanup(1);
-  }
 
   const startWebAndWorker = async () => {
     await startWorker();
@@ -406,24 +495,37 @@ async function main() {
     renderStatusBar();
   };
 
-  if (!IS_TTY) {
-    log('[dev] HMR ativo. Pressione Ctrl+C para encerrar.');
-  }
-
+  // Ativa captura de teclado imediatamente (antes de aguardar Vite/Worker subirem),
+  // aceitando tanto raw mode quanto entrada com quebra de linha (comum em teclados mobile/Termius).
   if (process.stdin.isTTY) {
     let busy = false;
-    process.stdin.setRawMode(true);
+    try {
+      process.stdin.setRawMode(true);
+    } catch {
+      // Continua em modo linha caso o PTY não aceite raw mode
+    }
     process.stdin.resume();
     process.stdin.setEncoding('utf8');
 
-    process.stdin.on('data', async (key) => {
-      if (key === '\u0003') {
-        cleanup();
+    process.stdin.on('data', async (chunk) => {
+      if (chunk.includes('\u0003')) {
+        cleanup(0);
         return;
       }
-      if (busy) return;
+      const key = chunk.trim().toLowerCase();
+      if (!key) return;
+      const cmd = key[0];
 
-      if (key === 'a' || key === 'A') {
+      if (cmd === 'q') {
+        cleanup(0);
+        return;
+      }
+      if (busy) {
+        log(`[dev] Aguarde: ${state.busyLabel || 'operação em andamento'}...`);
+        return;
+      }
+
+      if (cmd === 'a') {
         busy = true;
         try {
           await openAndroid();
@@ -432,7 +534,7 @@ async function main() {
         } finally {
           busy = false;
         }
-      } else if (key === 'r' || key === 'R') {
+      } else if (cmd === 'r') {
         busy = true;
         try {
           await restartApp();
@@ -441,7 +543,7 @@ async function main() {
         } finally {
           busy = false;
         }
-      } else if (key === 's' || key === 'S') {
+      } else if (cmd === 's') {
         busy = true;
         try {
           await syncAndRun();
@@ -450,7 +552,7 @@ async function main() {
         } finally {
           busy = false;
         }
-      } else if (key === 'w' || key === 'W') {
+      } else if (cmd === 'w') {
         busy = true;
         try {
           await startWebAndWorker();
@@ -461,6 +563,29 @@ async function main() {
         }
       }
     });
+  } else if (!IS_TTY) {
+    log('[dev] HMR ativo. Pressione Ctrl+C para encerrar.');
+  }
+
+  await Promise.race([
+    waitForUrl(LIVE_CHECK_URL, 'Vite'),
+    viteDone.then((code) => {
+      throw new Error(`Vite saiu com código ${code}.`);
+    }),
+  ]);
+  state.vite = 'on';
+  renderStatusBar();
+
+  if (await isUrlUp(`${WORKER_CHECK_URL}/api/health`)) {
+    state.worker = 'external';
+    renderStatusBar();
+  }
+
+  try {
+    await startWorker();
+  } catch (error) {
+    logError(`[dev] ${error.message}`);
+    cleanup(1);
   }
 
   const viteExitCode = await viteDone;

@@ -152,23 +152,25 @@ export const NativeBridge = {
 
         resetWindowScroll();
 
-        document.documentElement.style.setProperty(
-          '--app-height',
-          `${vv.height}px`
-        );
-        document.documentElement.style.setProperty(
-          '--app-translate-y',
-          `${vv.offsetTop || 0}px`
-        );
-        document.documentElement.style.setProperty(
-          '--keyboard-height',
-          isKeyboardOpen ? `${diff}px` : '0px'
-        );
-
         if (isKeyboardOpen) {
           document.body.classList.add('keyboard-open');
+          document.documentElement.style.setProperty(
+            '--app-height',
+            `${vv.height}px`
+          );
+          document.documentElement.style.setProperty(
+            '--app-translate-y',
+            `${vv.offsetTop || 0}px`
+          );
+          document.documentElement.style.setProperty(
+            '--keyboard-height',
+            `${diff}px`
+          );
         } else {
           document.body.classList.remove('keyboard-open');
+          document.documentElement.style.setProperty('--app-height', '100%');
+          document.documentElement.style.setProperty('--app-translate-y', '0px');
+          document.documentElement.style.setProperty('--keyboard-height', '0px');
         }
       };
 

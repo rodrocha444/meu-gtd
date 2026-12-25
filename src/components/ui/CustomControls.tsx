@@ -20,6 +20,7 @@ import {
   formatReminderShortLabel,
 } from '../../utils/reminder';
 import {
+  addRecurrenceStep,
   buildRRule,
   formatRecurrenceBadge,
   isSameCalendarDay,
@@ -290,7 +291,22 @@ export const CustomNumberStepper: React.FC<CustomNumberStepperProps> = ({
    4. CUSTOM DATE PICKER (Substituto nativo-dark para <input type="date">)
    ============================================================================ */
 
-const WEEKDAYS_SHORT = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+const WEEKDAYS_HEADER = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const WEEKDAYS_SHORT_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const MONTHS_SHORT_PT = [
+  'jan',
+  'fev',
+  'mar',
+  'abr',
+  'mai',
+  'jun',
+  'jul',
+  'ago',
+  'set',
+  'out',
+  'nov',
+  'dez',
+];
 const MONTHS_PT = [
   'Janeiro',
   'Fevereiro',
@@ -305,6 +321,24 @@ const MONTHS_PT = [
   'Novembro',
   'Dezembro',
 ];
+
+function formatCompactDay(date: Date): string {
+  return `${String(date.getDate()).padStart(2, '0')} ${MONTHS_SHORT_PT[date.getMonth()]}`;
+}
+
+function getCalendarDayDiff(target: Date, base: Date): number {
+  const startTarget = new Date(
+    target.getFullYear(),
+    target.getMonth(),
+    target.getDate()
+  ).getTime();
+  const startBase = new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate()
+  ).getTime();
+  return Math.round((startTarget - startBase) / 86_400_000);
+}
 
 interface CustomDatePickerProps {
   value: number | null;
@@ -334,24 +368,28 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
     }
   }, [value]);
 
-  const today = useMemo(() => normalizeToNineAM(new Date()), []);
-  const tomorrow = useMemo(() => {
-    const d = normalizeToNineAM(new Date());
-    d.setDate(d.getDate() + 1);
-    return d;
-  }, []);
-  const nextWeek = useMemo(() => {
-    const d = normalizeToNineAM(new Date());
-    d.setDate(d.getDate() + 7);
-    return d;
-  }, []);
+  useEffect(() => {
+    if (!showCalendarGrid) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowCalendarGrid(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [showCalendarGrid]);
 
-  const isTodaySelected =
-    selectedDate !== null && isSameCalendarDay(selectedDate, today);
-  const isTomorrowSelected =
-    selectedDate !== null && isSameCalendarDay(selectedDate, tomorrow);
-  const isNextWeekSelected =
-    selectedDate !== null && isSameCalendarDay(selectedDate, nextWeek);
+  const today = useMemo(() => normalizeToNineAM(new Date()), []);
+  const tomorrow = useMemo(() => addRecurrenceStep(today, 'DAILY', 1), [today]);
+  const nextWeek = useMemo(() => addRecurrenceStep(today, 'WEEKLY', 1), [today]);
+  const nextMonth = useMemo(() => addRecurrenceStep(today, 'MONTHLY', 1), [today]);
+
+  const isViewingCurrentMonth =
+    cursorMonth.getFullYear() === today.getFullYear() &&
+    cursorMonth.getMonth() === today.getMonth();
+
+  const dayDiff = useMemo(
+    () => (selectedDate ? getCalendarDayDiff(selectedDate, today) : null),
+    [selectedDate, today]
+  );
 
   const calendarDays = useMemo(() => {
     const year = cursorMonth.getFullYear();
@@ -361,19 +399,16 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
 
     const cells: Array<{ date: Date; inCurrentMonth: boolean }> = [];
 
-    // Dias do mês anterior para preencher início da grade
     for (let i = firstDayOfWeek - 1; i >= 0; i--) {
       const d = new Date(year, month, -i, 9, 0, 0, 0);
       cells.push({ date: d, inCurrentMonth: false });
     }
 
-    // Dias do mês atual
     for (let day = 1; day <= daysInMonth; day++) {
       const d = new Date(year, month, day, 9, 0, 0, 0);
       cells.push({ date: d, inCurrentMonth: true });
     }
 
-    // Preenche até múltiplo de 7
     const remaining = (7 - (cells.length % 7)) % 7;
     for (let i = 1; i <= remaining; i++) {
       const d = new Date(year, month + 1, i, 9, 0, 0, 0);
@@ -383,84 +418,143 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
     return cells;
   }, [cursorMonth]);
 
-  const formattedSelected = useMemo(() => {
-    if (!selectedDate) return 'Sem data definida';
-    if (isTodaySelected) return 'Hoje';
-    if (isTomorrowSelected) return 'Amanhã';
-    return selectedDate.toLocaleDateString('pt-BR', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-  }, [selectedDate, isTodaySelected, isTomorrowSelected]);
+  const dateDisplay = useMemo(() => {
+    if (!selectedDate || dayDiff === null) {
+      return {
+        label: 'Sem data agendada',
+        badge: null as string | null,
+        badgeClass: '',
+        iconClass: 'text-zinc-500',
+        labelClass: 'text-zinc-400',
+      };
+    }
+
+    const shortDayMonth = formatCompactDay(selectedDate);
+    const sameYear = selectedDate.getFullYear() === today.getFullYear();
+    const weekday = WEEKDAYS_SHORT_PT[selectedDate.getDay()];
+    const fullLabel = sameYear
+      ? `${weekday}, ${shortDayMonth}`
+      : `${weekday}, ${shortDayMonth} ${selectedDate.getFullYear()}`;
+
+    if (dayDiff < 0) {
+      const overdueDays = Math.abs(dayDiff);
+      return {
+        label: fullLabel,
+        badge: overdueDays === 1 ? 'Ontem' : `${overdueDays}d atrás`,
+        badgeClass: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
+        iconClass: 'text-rose-400',
+        labelClass: 'text-rose-200',
+      };
+    }
+
+    if (dayDiff === 0) {
+      return {
+        label: `Hoje, ${shortDayMonth}`,
+        badge: weekday,
+        badgeClass: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
+        iconClass: 'text-amber-400',
+        labelClass: 'text-zinc-100',
+      };
+    }
+
+    if (dayDiff === 1) {
+      return {
+        label: `Amanhã, ${shortDayMonth}`,
+        badge: weekday,
+        badgeClass: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+        iconClass: 'text-emerald-400',
+        labelClass: 'text-zinc-100',
+      };
+    }
+
+    return {
+      label: fullLabel,
+      badge: dayDiff <= 30 ? `em ${dayDiff}d` : null,
+      badgeClass: 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30',
+      iconClass: 'text-indigo-400',
+      labelClass: 'text-zinc-100',
+    };
+  }, [selectedDate, dayDiff, today]);
+
+  const quickPresets = useMemo(
+    () => [
+      {
+        id: 'today',
+        label: 'Hoje',
+        sublabel: formatCompactDay(today),
+        date: today,
+        activeClass:
+          'bg-amber-500/15 border-amber-500/60 text-amber-200',
+        activeSubClass: 'text-amber-300/80',
+      },
+      {
+        id: 'tomorrow',
+        label: 'Amanhã',
+        sublabel: formatCompactDay(tomorrow),
+        date: tomorrow,
+        activeClass:
+          'bg-emerald-500/15 border-emerald-500/50 text-emerald-200',
+        activeSubClass: 'text-emerald-300/80',
+      },
+      {
+        id: 'next_week',
+        label: '+7 dias',
+        sublabel: formatCompactDay(nextWeek),
+        date: nextWeek,
+        activeClass:
+          'bg-indigo-600/20 border-indigo-500/60 text-indigo-200',
+        activeSubClass: 'text-indigo-300/80',
+      },
+      {
+        id: 'next_month',
+        label: '+1 mês',
+        sublabel: formatCompactDay(nextMonth),
+        date: nextMonth,
+        activeClass:
+          'bg-indigo-600/20 border-indigo-500/60 text-indigo-200',
+        activeSubClass: 'text-indigo-300/80',
+      },
+    ],
+    [today, tomorrow, nextWeek, nextMonth]
+  );
 
   return (
-    <div className="space-y-2">
-      {/* Atalhos Rápidos de Data */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => {
-            void NativeBridge.hapticLightImpact();
-            onChange(today.getTime());
-          }}
-          className={`min-h-10 md:min-h-8 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all active:scale-95 ${
-            isTodaySelected
-              ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
-              : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'
-          }`}
-        >
-          Hoje
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            void NativeBridge.hapticLightImpact();
-            onChange(tomorrow.getTime());
-          }}
-          className={`min-h-10 md:min-h-8 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all active:scale-95 ${
-            isTomorrowSelected
-              ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
-              : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'
-          }`}
-        >
-          Amanhã
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            void NativeBridge.hapticLightImpact();
-            onChange(nextWeek.getTime());
-          }}
-          className={`min-h-10 md:min-h-8 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all active:scale-95 ${
-            isNextWeekSelected
-              ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
-              : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'
-          }`}
-        >
-          +7 Dias
-        </button>
-
+    <div className="rounded-2xl bg-zinc-950/60 border border-zinc-800/90 p-2 space-y-2">
+      {/* 1. Campo Principal de Data + Ação de Limpar */}
+      <div className="flex items-center gap-1.5">
         <button
           type="button"
           onClick={() => {
             void NativeBridge.hapticLightImpact();
             setShowCalendarGrid((prev) => !prev);
           }}
-          className={`min-h-10 md:min-h-8 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all active:scale-95 ${
-            showCalendarGrid ||
-            (selectedDate !== null &&
-              !isTodaySelected &&
-              !isTomorrowSelected &&
-              !isNextWeekSelected)
-              ? 'bg-indigo-600/20 border-indigo-500/60 text-indigo-300'
-              : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+          className={`flex-1 min-w-0 min-h-11 md:min-h-10 px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left transition-all active:scale-[0.99] ${
+            showCalendarGrid
+              ? 'bg-zinc-900 border-indigo-500/70 ring-2 ring-indigo-500/15'
+              : 'bg-zinc-900/80 border-zinc-800 hover:border-zinc-700'
           }`}
         >
-          <CalendarIcon className="w-4 h-4 md:w-3.5 md:h-3.5" />
-          <span>{formattedSelected}</span>
+          <span className="flex items-center gap-2.5 min-w-0">
+            <CalendarIcon className={`w-4 h-4 shrink-0 ${dateDisplay.iconClass}`} />
+            <span className={`text-sm font-medium truncate ${dateDisplay.labelClass}`}>
+              {dateDisplay.label}
+            </span>
+          </span>
+
+          <span className="flex items-center gap-1.5 shrink-0">
+            {dateDisplay.badge && (
+              <span
+                className={`px-1.5 py-0.5 rounded-md text-2xs font-semibold leading-none ${dateDisplay.badgeClass}`}
+              >
+                {dateDisplay.badge}
+              </span>
+            )}
+            <ChevronDown
+              className={`w-4 h-4 text-zinc-400 transition-transform duration-150 ${
+                showCalendarGrid ? 'rotate-180 text-indigo-400' : ''
+              }`}
+            />
+          </span>
         </button>
 
         {value !== null && (
@@ -471,21 +565,71 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
               void NativeBridge.hapticLightImpact();
               onChange(null);
             }}
-            className="min-w-10 min-h-10 md:min-w-8 md:min-h-8 flex items-center justify-center rounded-xl bg-zinc-950/60 border border-zinc-800 text-zinc-400 hover:text-zinc-200 active:scale-95 transition-all touch-hit-expand"
+            className="min-w-11 min-h-11 md:min-w-10 md:min-h-10 flex items-center justify-center rounded-xl bg-zinc-900/80 border border-zinc-800 text-zinc-400 hover:text-rose-300 hover:border-rose-500/40 hover:bg-rose-500/10 active:scale-95 transition-all shrink-0"
           >
-            <X className="w-4 h-4 md:w-3.5 md:h-3.5" />
+            <X className="w-4 h-4" />
           </button>
         )}
       </div>
 
-      {/* Mini-Calendário Customizado Interativo */}
+      {/* 2. Grade Uniforme de Atalhos Rápidos */}
+      <div className="grid grid-cols-4 gap-1.5">
+        {quickPresets.map((preset) => {
+          const isSelected =
+            selectedDate !== null && isSameCalendarDay(selectedDate, preset.date);
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => {
+                void NativeBridge.hapticLightImpact();
+                onChange(preset.date.getTime());
+                setShowCalendarGrid(false);
+              }}
+              className={`min-h-11 md:min-h-10 px-1.5 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 ${
+                isSelected
+                  ? preset.activeClass
+                  : 'bg-zinc-900/50 border-zinc-800/80 text-zinc-300 hover:bg-zinc-800/70 hover:border-zinc-700'
+              }`}
+            >
+              <span className="text-xs font-semibold leading-tight truncate max-w-full">
+                {preset.label}
+              </span>
+              <span
+                className={`text-2xs leading-tight tabular-nums ${
+                  isSelected ? preset.activeSubClass : 'text-zinc-500'
+                }`}
+              >
+                {preset.sublabel}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 3. Mini-Calendário Customizado Interativo */}
       {showCalendarGrid && (
-        <div className="p-3 rounded-2xl bg-zinc-950/90 border border-zinc-800 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-zinc-200">
+        <div className="pt-2 border-t border-zinc-800/80 space-y-2">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-xs sm:text-sm font-bold text-zinc-100">
               {MONTHS_PT[cursorMonth.getMonth()]} {cursorMonth.getFullYear()}
             </span>
+
             <div className="flex items-center gap-1">
+              {!isViewingCurrentMonth && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void NativeBridge.hapticLightImpact();
+                    setCursorMonth(
+                      new Date(today.getFullYear(), today.getMonth(), 1)
+                    );
+                  }}
+                  className="min-h-9 md:min-h-7 px-2.5 rounded-lg text-xs font-semibold bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 active:scale-95 transition-all"
+                >
+                  Hoje
+                </button>
+              )}
               <button
                 type="button"
                 aria-label="Mês anterior"
@@ -516,10 +660,12 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
           </div>
 
           <div className="grid grid-cols-7 gap-1 text-center">
-            {WEEKDAYS_SHORT.map((w, idx) => (
+            {WEEKDAYS_HEADER.map((w, idx) => (
               <span
-                key={idx}
-                className="text-2xs font-semibold text-zinc-500 py-1"
+                key={w}
+                className={`text-2xs font-semibold py-1 ${
+                  idx === 0 || idx === 6 ? 'text-zinc-600' : 'text-zinc-500'
+                }`}
               >
                 {w}
               </span>
@@ -539,14 +685,14 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                     onChange(normalizeToNineAM(date).getTime());
                     setShowCalendarGrid(false);
                   }}
-                  className={`min-h-10 md:min-h-8 rounded-xl text-xs sm:text-sm font-medium transition-all flex items-center justify-center active:scale-95 ${
+                  className={`min-h-10 md:min-h-8 rounded-xl text-xs sm:text-sm font-medium tabular-nums transition-all flex items-center justify-center active:scale-95 ${
                     isSelected
-                      ? 'bg-indigo-600 text-white font-bold shadow-sm'
+                      ? 'bg-indigo-600 text-white font-bold shadow-sm shadow-indigo-600/30'
                       : isToday
-                      ? 'border border-indigo-500/60 text-indigo-300 bg-indigo-500/10'
+                      ? 'border border-amber-500/60 text-amber-300 bg-amber-500/10 font-semibold'
                       : inCurrentMonth
                       ? 'text-zinc-200 hover:bg-zinc-800'
-                      : 'text-zinc-600 hover:bg-zinc-900'
+                      : 'text-zinc-600 hover:bg-zinc-900 hover:text-zinc-400'
                   }`}
                 >
                   {date.getDate()}

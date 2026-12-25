@@ -117,14 +117,21 @@ body {
 
 #root {
   position: fixed;
-  top: var(--app-translate-y, 0px);
+  top: 0;
   left: 0;
   right: 0;
+  bottom: 0;
   width: 100%;
-  height: var(--app-height, 100%);
+  height: auto;
   background-color: #09090b;
   overflow: hidden;
   transition: height 120ms cubic-bezier(0.16, 1, 0.3, 1), top 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+body.keyboard-open #root {
+  top: var(--app-translate-y, 0px);
+  bottom: auto;
+  height: var(--app-height, 100%);
 }
 
 /* Garante tamanho mínimo de 16px no mobile para impedir auto-zoom do Safari/PWA,

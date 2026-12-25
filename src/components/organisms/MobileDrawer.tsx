@@ -117,7 +117,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
           void NativeBridge.hapticLightImpact();
           onClose();
         }}
-        className={`fixed inset-0 z-50 bg-black/60 backdrop-blur-xs transition-opacity duration-300 md:hidden ${
+        className={`absolute inset-0 z-50 bg-black/60 backdrop-blur-xs transition-opacity duration-300 md:hidden ${
           isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       />
@@ -125,7 +125,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
       {/* Drawer Panel Deslizante */}
       <aside
         aria-label="Menu Lateral de Navegação"
-        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-zinc-950 border-r border-zinc-800/80 flex flex-col shadow-2xl transition-transform duration-300 ease-out md:hidden pt-safe pb-safe ${
+        className={`absolute inset-y-0 left-0 h-full z-50 w-72 max-w-[85vw] bg-zinc-950 border-r border-zinc-800/80 flex flex-col shadow-2xl transition-transform duration-300 ease-out md:hidden pt-safe ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -482,7 +482,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
         </nav>
 
         {/* Configurações, Conta e Status de Sincronização */}
-        <div className="p-3 border-t border-zinc-800/80 flex flex-col gap-2">
+        <div className="px-3 pt-3 pb-[max(0.75rem,var(--safe-bottom))] border-t border-zinc-800/80 flex flex-col gap-2">
           <button
             type="button"
             aria-label="Configurações da Conta"
