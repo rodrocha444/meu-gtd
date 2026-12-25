@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckSquare, FileText, GripVertical, Pin } from 'lucide-react';
+import { CheckSquare, FileText, Pin } from 'lucide-react';
 import { NativeBridge } from '../../lib/native';
 import {
   htmlToPlainText,
@@ -16,22 +16,6 @@ interface NoteCardProps {
   onDragStart?: (e: React.DragEvent<HTMLDivElement>) => void;
   onDragEnd?: (e: React.DragEvent<HTMLDivElement>) => void;
   onTouchStart?: (e: React.TouchEvent<HTMLDivElement>) => void;
-}
-
-function formatRelativeDate(timestamp: number): string {
-  const diff = Date.now() - timestamp;
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'Agora';
-  if (mins < 60) return `${mins}m atrás`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h atrás`;
-  const days = Math.floor(hours / 24);
-  if (days === 1) return 'Ontem';
-  if (days < 7) return `${days}d atrás`;
-  return new Date(timestamp).toLocaleDateString('pt-BR', {
-    day: '2-digit',
-    month: '2-digit',
-  });
 }
 
 export const NoteCard: React.FC<NoteCardProps> = ({
@@ -80,20 +64,14 @@ export const NoteCard: React.FC<NoteCardProps> = ({
         }`}
       >
         <div className="flex items-center gap-2.5 flex-1 min-w-0">
-          <div
-            title="Arraste para mover para uma pasta"
-            className="text-zinc-600 group-hover:text-zinc-400 p-0.5 rounded transition-colors"
-          >
-            <GripVertical className="w-3.5 h-3.5" />
-          </div>
           <FileText className="w-4 h-4 text-zinc-500 shrink-0 group-hover:text-violet-400 transition-colors" />
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-semibold text-xs sm:text-sm text-zinc-100 group-hover:text-violet-300 transition-colors truncate">
+            <div className="flex items-start gap-1.5 min-w-0">
+              <span className="font-semibold text-xs sm:text-sm text-zinc-100 group-hover:text-violet-300 transition-colors break-words leading-snug">
                 {note.title || 'Sem título'}
               </span>
               {note.isPinned && (
-                <Pin className="w-3 h-3 text-amber-400 shrink-0 fill-amber-400/20" />
+                <Pin className="w-3 h-3 text-amber-400 shrink-0 fill-amber-400/20 mt-0.5" />
               )}
             </div>
             {contentSnippet ? (
@@ -115,9 +93,6 @@ export const NoteCard: React.FC<NoteCardProps> = ({
               </span>
             </span>
           )}
-          <span className="text-2xs sm:text-xs text-zinc-500 whitespace-nowrap">
-            {formatRelativeDate(note.updatedAt)}
-          </span>
 
           <button
             type="button"
@@ -213,14 +188,11 @@ export const NoteCard: React.FC<NoteCardProps> = ({
         )}
       </div>
 
-      {/* Título e Metadados abaixo do ícone (como pastas/arquivos de OS) */}
+      {/* Título abaixo do ícone (como pastas/arquivos de OS) */}
       <div className="w-full flex flex-col items-center min-w-0 mt-1">
-        <h4 className="font-medium text-xs sm:text-sm text-zinc-200 group-hover:text-white transition-colors line-clamp-2 w-full break-words text-center leading-tight">
+        <h4 className="font-medium text-xs sm:text-sm text-zinc-200 group-hover:text-white transition-colors w-full break-words text-center leading-tight">
           {note.title || 'Sem título'}
         </h4>
-        <div className="flex items-center justify-center gap-1 text-2xs text-zinc-500 group-hover:text-zinc-400 truncate w-full text-center mt-0.5">
-          <span>{formatRelativeDate(note.updatedAt)}</span>
-        </div>
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Folder, GripVertical, Trash2 } from 'lucide-react';
+import { Folder, Trash2 } from 'lucide-react';
 import { NativeBridge } from '../../lib/native';
 import type { UINoteFolder } from '../../types/note';
 
@@ -226,13 +226,6 @@ export const FolderTile: React.FC<FolderTileProps> = ({
           : undefined
       }
     >
-      <div
-        title="Arraste para mover para outra pasta"
-        className="text-zinc-600 group-hover:text-zinc-400 p-0.5 rounded transition-colors shrink-0"
-      >
-        <GripVertical className="w-3.5 h-3.5" />
-      </div>
-
       <div
         className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105"
         style={{
