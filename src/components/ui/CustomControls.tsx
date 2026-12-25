@@ -101,7 +101,7 @@ export function CustomSelect<T extends string = string>({
           open
             ? 'border-indigo-500 ring-2 ring-indigo-500/15 text-zinc-100'
             : 'border-zinc-800 hover:border-zinc-700 text-zinc-200'
-        } ${size === 'sm' ? 'px-2.5 py-1.5 text-xs' : 'px-3 py-2 text-xs'}`}
+        } ${size === 'sm' ? 'min-h-10 md:min-h-9 px-3 py-2 text-xs sm:text-sm' : 'min-h-11 md:min-h-10 px-3.5 py-2.5 text-sm'}`}
       >
         <span className="flex items-center gap-2 min-w-0 truncate">
           {selectedOption?.dotColor && (
@@ -137,7 +137,7 @@ export function CustomSelect<T extends string = string>({
                   onChange(option.value);
                   setOpen(false);
                 }}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${
+                className={`w-full min-h-11 md:min-h-9 flex items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm transition-colors ${
                   isSelected
                     ? 'bg-indigo-600/20 text-indigo-200 font-semibold'
                     : 'text-zinc-300 hover:bg-zinc-800/80 active:bg-zinc-800'
@@ -156,7 +156,7 @@ export function CustomSelect<T extends string = string>({
                   <div className="min-w-0">
                     <div className="truncate">{option.label}</div>
                     {option.description && (
-                      <div className="text-[10px] text-zinc-500 truncate mt-0.5 font-normal">
+                      <div className="text-2xs text-zinc-500 truncate mt-0.5 font-normal">
                         {option.description}
                       </div>
                     )}
@@ -216,7 +216,9 @@ export function CustomSegmentedControl<T extends string = string>({
               }
             }}
             className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg font-medium transition-all ${
-              size === 'sm' ? 'px-2.5 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'
+              size === 'sm'
+                ? 'min-h-9 md:min-h-8 px-3 py-1.5 text-xs'
+                : 'min-h-11 md:min-h-9 px-3.5 py-2 text-xs sm:text-sm'
             } ${
               active
                 ? 'bg-zinc-800 text-zinc-100 shadow-sm border border-zinc-700/80'
@@ -264,11 +266,11 @@ export const CustomNumberStepper: React.FC<CustomNumberStepperProps> = ({
         aria-label="Diminuir valor"
         disabled={value <= min}
         onClick={() => handleStep(-1)}
-        className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-300 hover:bg-zinc-800 disabled:opacity-35 transition-colors"
+        className="w-11 h-11 md:w-8 md:h-8 rounded-lg flex items-center justify-center text-zinc-300 hover:bg-zinc-800 disabled:opacity-35 transition-colors active:scale-95"
       >
-        <Minus className="w-3.5 h-3.5" />
+        <Minus className="w-4 h-4 md:w-3.5 md:h-3.5" />
       </button>
-      <span className="w-8 text-center text-xs font-bold text-zinc-100 tabular-nums">
+      <span className="min-w-9 text-center text-sm font-bold text-zinc-100 tabular-nums">
         {value}
       </span>
       <button
@@ -276,9 +278,9 @@ export const CustomNumberStepper: React.FC<CustomNumberStepperProps> = ({
         aria-label="Aumentar valor"
         disabled={value >= max}
         onClick={() => handleStep(1)}
-        className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-300 hover:bg-zinc-800 disabled:opacity-35 transition-colors"
+        className="w-11 h-11 md:w-8 md:h-8 rounded-lg flex items-center justify-center text-zinc-300 hover:bg-zinc-800 disabled:opacity-35 transition-colors active:scale-95"
       >
-        <Plus className="w-3.5 h-3.5" />
+        <Plus className="w-4 h-4 md:w-3.5 md:h-3.5" />
       </button>
     </div>
   );
@@ -402,7 +404,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
             void NativeBridge.hapticLightImpact();
             onChange(today.getTime());
           }}
-          className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all ${
+          className={`min-h-10 md:min-h-8 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all active:scale-95 ${
             isTodaySelected
               ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
               : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'
@@ -417,7 +419,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
             void NativeBridge.hapticLightImpact();
             onChange(tomorrow.getTime());
           }}
-          className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all ${
+          className={`min-h-10 md:min-h-8 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all active:scale-95 ${
             isTomorrowSelected
               ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
               : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'
@@ -432,7 +434,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
             void NativeBridge.hapticLightImpact();
             onChange(nextWeek.getTime());
           }}
-          className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all ${
+          className={`min-h-10 md:min-h-8 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all active:scale-95 ${
             isNextWeekSelected
               ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
               : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'
@@ -447,7 +449,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
             void NativeBridge.hapticLightImpact();
             setShowCalendarGrid((prev) => !prev);
           }}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all ${
+          className={`min-h-10 md:min-h-8 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all active:scale-95 ${
             showCalendarGrid ||
             (selectedDate !== null &&
               !isTodaySelected &&
@@ -457,7 +459,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
               : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:border-zinc-700'
           }`}
         >
-          <CalendarIcon className="w-3.5 h-3.5" />
+          <CalendarIcon className="w-4 h-4 md:w-3.5 md:h-3.5" />
           <span>{formattedSelected}</span>
         </button>
 
@@ -469,9 +471,9 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
               void NativeBridge.hapticLightImpact();
               onChange(null);
             }}
-            className="p-1.5 rounded-xl bg-zinc-950/60 border border-zinc-800 text-zinc-400 hover:text-zinc-200"
+            className="min-w-10 min-h-10 md:min-w-8 md:min-h-8 flex items-center justify-center rounded-xl bg-zinc-950/60 border border-zinc-800 text-zinc-400 hover:text-zinc-200 active:scale-95 transition-all touch-hit-expand"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4 md:w-3.5 md:h-3.5" />
           </button>
         )}
       </div>
@@ -493,9 +495,9 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                     (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
                   );
                 }}
-                className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100"
+                className="min-w-11 min-h-11 md:min-w-8 md:min-h-8 flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 active:scale-95 transition-all"
               >
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft className="w-5 h-5 md:w-4 md:h-4" />
               </button>
               <button
                 type="button"
@@ -506,9 +508,9 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                     (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
                   );
                 }}
-                className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100"
+                className="min-w-11 min-h-11 md:min-w-8 md:min-h-8 flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 active:scale-95 transition-all"
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-5 h-5 md:w-4 md:h-4" />
               </button>
             </div>
           </div>
@@ -517,7 +519,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
             {WEEKDAYS_SHORT.map((w, idx) => (
               <span
                 key={idx}
-                className="text-[10px] font-semibold text-zinc-500 py-0.5"
+                className="text-2xs font-semibold text-zinc-500 py-1"
               >
                 {w}
               </span>
@@ -537,7 +539,7 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
                     onChange(normalizeToNineAM(date).getTime());
                     setShowCalendarGrid(false);
                   }}
-                  className={`h-7 rounded-lg text-xs font-medium transition-all flex items-center justify-center ${
+                  className={`min-h-10 md:min-h-8 rounded-xl text-xs sm:text-sm font-medium transition-all flex items-center justify-center active:scale-95 ${
                     isSelected
                       ? 'bg-indigo-600 text-white font-bold shadow-sm'
                       : isToday
@@ -637,7 +639,7 @@ export const CustomRecurrencePicker: React.FC<CustomRecurrencePickerProps> = ({
               key={item.id}
               type="button"
               onClick={() => handlePresetClick(item.id)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all flex items-center gap-1 ${
+              className={`min-h-10 md:min-h-8 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all flex items-center gap-1.5 active:scale-95 ${
                 isActive
                   ? 'bg-indigo-600/20 border-indigo-500 text-indigo-200'
                   : 'bg-zinc-950/60 border-zinc-800 text-zinc-400 hover:text-zinc-200'
@@ -688,10 +690,10 @@ export const CustomRecurrencePicker: React.FC<CustomRecurrencePickerProps> = ({
       {parsed && (
         <div className="p-2.5 rounded-2xl bg-zinc-950/70 border border-zinc-800/90 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-zinc-400">
+            <span className="text-xs font-semibold text-zinc-400">
               Tipo de Repetição
             </span>
-            <span className="text-[11px] text-indigo-400 font-medium">
+            <span className="text-xs text-indigo-400 font-medium">
               {formatRecurrenceBadge(recurrenceRule, recurrenceMode, true)}
             </span>
           </div>
@@ -720,7 +722,7 @@ export const CustomRecurrencePicker: React.FC<CustomRecurrencePickerProps> = ({
             ]}
           />
 
-          <p className="text-[11px] text-zinc-400 leading-relaxed">
+          <p className="text-xs text-zinc-400 leading-relaxed">
             {recurrenceMode === 'fixed'
               ? 'Mantém o calendário fixo (ex: aniversários, contas, eventos). A próxima data é calculada a partir do dia agendado.'
               : 'Calcula o próximo ciclo a partir do dia exato em que você concluir a tarefa (ex: cortar cabelo, manutenção, revisão).'}
@@ -784,67 +786,68 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
         {onClose && (
           <button
             type="button"
+            aria-label="Fechar seletor de horário"
             onClick={onClose}
-            className="p-1 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
+            className="min-w-10 min-h-10 md:min-w-8 md:min-h-8 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 active:scale-95 transition-all touch-hit-expand"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
         )}
       </div>
 
       {/* Steppers de Hora e Minuto */}
-      <div className="flex items-center justify-center gap-3 py-1">
+      <div className="flex items-center justify-center gap-4 py-1">
         {/* Horas */}
-        <div className="flex flex-col items-center gap-1">
+        <div className="flex flex-col items-center gap-1.5">
           <button
             type="button"
             aria-label="Aumentar hora"
             onClick={() => handleStepHours(1)}
-            className="w-8 h-7 rounded-lg flex items-center justify-center text-zinc-300 hover:bg-zinc-800 bg-zinc-900 border border-zinc-800 transition-colors"
+            className="w-11 h-11 md:w-9 md:h-8 rounded-xl flex items-center justify-center text-zinc-300 hover:bg-zinc-800 bg-zinc-900 border border-zinc-800 transition-all active:scale-95"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" />
           </button>
-          <span className="w-12 text-center text-base font-bold text-zinc-100 tabular-nums py-1">
+          <span className="min-w-12 text-center text-base font-bold text-zinc-100 tabular-nums py-1">
             {String(hours).padStart(2, '0')}h
           </span>
           <button
             type="button"
             aria-label="Diminuir hora"
             onClick={() => handleStepHours(-1)}
-            className="w-8 h-7 rounded-lg flex items-center justify-center text-zinc-300 hover:bg-zinc-800 bg-zinc-900 border border-zinc-800 transition-colors"
+            className="w-11 h-11 md:w-9 md:h-8 rounded-xl flex items-center justify-center text-zinc-300 hover:bg-zinc-800 bg-zinc-900 border border-zinc-800 transition-all active:scale-95"
           >
-            <Minus className="w-3.5 h-3.5" />
+            <Minus className="w-4 h-4" />
           </button>
         </div>
 
         <span className="text-xl font-bold text-zinc-500 pb-1">:</span>
 
         {/* Minutos (passo de 5 min) */}
-        <div className="flex flex-col items-center gap-1">
+        <div className="flex flex-col items-center gap-1.5">
           <button
             type="button"
             aria-label="Aumentar minutos"
             onClick={() => handleStepMinutes(5)}
-            className="w-8 h-7 rounded-lg flex items-center justify-center text-zinc-300 hover:bg-zinc-800 bg-zinc-900 border border-zinc-800 transition-colors"
+            className="w-11 h-11 md:w-9 md:h-8 rounded-xl flex items-center justify-center text-zinc-300 hover:bg-zinc-800 bg-zinc-900 border border-zinc-800 transition-all active:scale-95"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" />
           </button>
-          <span className="w-12 text-center text-base font-bold text-zinc-100 tabular-nums py-1">
+          <span className="min-w-12 text-center text-base font-bold text-zinc-100 tabular-nums py-1">
             {String(minutes).padStart(2, '0')}m
           </span>
           <button
             type="button"
             aria-label="Diminuir minutos"
             onClick={() => handleStepMinutes(-5)}
-            className="w-8 h-7 rounded-lg flex items-center justify-center text-zinc-300 hover:bg-zinc-800 bg-zinc-900 border border-zinc-800 transition-colors"
+            className="w-11 h-11 md:w-9 md:h-8 rounded-xl flex items-center justify-center text-zinc-300 hover:bg-zinc-800 bg-zinc-900 border border-zinc-800 transition-all active:scale-95"
           >
-            <Minus className="w-3.5 h-3.5" />
+            <Minus className="w-4 h-4" />
           </button>
         </div>
       </div>
 
       {/* Atalhos Rápidos de Horário */}
-      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-zinc-800/80">
+      <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-zinc-800/80">
         {quickTimes.map((t) => {
           const isSelected = value === t;
           return (
@@ -858,7 +861,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
                 setMinutes(m);
                 onChange(t);
               }}
-              className={`px-2 py-1 rounded-lg text-xs font-medium border transition-colors ${
+              className={`min-h-10 md:min-h-8 px-3 py-1.5 rounded-xl text-xs font-medium border transition-all active:scale-95 ${
                 isSelected
                   ? 'bg-indigo-600/20 border-indigo-500/60 text-indigo-300 font-semibold'
                   : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
@@ -934,7 +937,7 @@ export const CustomReminderPicker: React.FC<CustomReminderPickerProps> = ({
             <button
               type="button"
               onClick={onSetDueDateDefault}
-              className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-medium shrink-0 ml-2"
+              className="min-h-10 md:min-h-8 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 font-medium shrink-0 ml-2 active:scale-95 transition-all"
             >
               Definir data
             </button>
@@ -968,13 +971,13 @@ export const CustomReminderPicker: React.FC<CustomReminderPickerProps> = ({
                         void NativeBridge.hapticLightImpact();
                         setEditingReminderId(isEditingTime ? null : rem.id);
                       }}
-                      className={`flex items-center gap-1 px-2 py-1 rounded-lg border font-semibold transition-colors ${
+                      className={`min-h-10 md:min-h-8 flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-semibold transition-all active:scale-95 ${
                         isEditingTime
                           ? 'bg-indigo-600/20 border-indigo-500 text-indigo-200'
                           : 'bg-zinc-900 border-zinc-700/80 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
                       }`}
                     >
-                      <Clock className="w-3 h-3 text-indigo-400" />
+                      <Clock className="w-3.5 h-3.5 text-indigo-400" />
                       <span>{rem.time || '09:00'}</span>
                     </button>
 
@@ -983,9 +986,9 @@ export const CustomReminderPicker: React.FC<CustomReminderPickerProps> = ({
                       type="button"
                       aria-label="Remover este lembrete"
                       onClick={() => handleRemoveReminder(rem.id)}
-                      className="p-1 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                      className="min-w-10 min-h-10 md:min-w-8 md:min-h-8 flex items-center justify-center rounded-xl text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-all active:scale-95 touch-hit-expand"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-4 h-4 md:w-3.5 md:h-3.5" />
                     </button>
                   </div>
                 </div>
@@ -1012,9 +1015,9 @@ export const CustomReminderPicker: React.FC<CustomReminderPickerProps> = ({
             void NativeBridge.hapticLightImpact();
             setIsAdding(true);
           }}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-zinc-950/60 border border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700 transition-colors"
+          className="min-h-11 md:min-h-9 flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-zinc-950/60 border border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700 transition-all active:scale-95"
         >
-          <Plus className="w-3.5 h-3.5 text-indigo-400" />
+          <Plus className="w-4 h-4 text-indigo-400" />
           <span>{reminders.length === 0 ? 'Adicionar Lembrete' : 'Adicionar Outro Lembrete'}</span>
         </button>
       ) : (
@@ -1025,10 +1028,11 @@ export const CustomReminderPicker: React.FC<CustomReminderPickerProps> = ({
             </span>
             <button
               type="button"
+              aria-label="Fechar opções de lembrete"
               onClick={() => setIsAdding(false)}
-              className="p-1 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
+              className="min-w-10 min-h-10 md:min-w-8 md:min-h-8 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 active:scale-95 transition-all touch-hit-expand"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
 
@@ -1038,16 +1042,16 @@ export const CustomReminderPicker: React.FC<CustomReminderPickerProps> = ({
                 key={p.offsetDays}
                 type="button"
                 onClick={() => handleAddPreset(p.offsetDays)}
-                className="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-zinc-900 border border-zinc-800 text-zinc-300 hover:border-indigo-500/60 hover:text-indigo-300 hover:bg-indigo-600/10 transition-colors flex items-center gap-1"
+                className="min-h-10 md:min-h-8 px-3 py-2 rounded-xl text-xs font-medium bg-zinc-900 border border-zinc-800 text-zinc-300 hover:border-indigo-500/60 hover:text-indigo-300 hover:bg-indigo-600/10 transition-all active:scale-95 flex items-center gap-1.5"
               >
-                <Bell className="w-3 h-3 text-amber-400" />
+                <Bell className="w-3.5 h-3.5 text-amber-400" />
                 <span>{p.label}</span>
               </button>
             ))}
           </div>
 
           {/* Opção Personalizada com Stepper */}
-          <div className="pt-2 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+          <div className="pt-2 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-zinc-400">Personalizado (dias antes):</span>
             <div className="flex items-center gap-2">
               <CustomNumberStepper
@@ -1059,7 +1063,7 @@ export const CustomReminderPicker: React.FC<CustomReminderPickerProps> = ({
               <button
                 type="button"
                 onClick={() => handleAddPreset(customDays)}
-                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition-colors"
+                className="min-h-11 md:min-h-9 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition-all active:scale-95"
               >
                 Adicionar
               </button>

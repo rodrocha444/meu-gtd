@@ -14,18 +14,19 @@ function getLocalIp(): string {
   return 'localhost';
 }
 
-const isLiveReload = process.env.CAP_DEV === 'true';
-const devUrl = isLiveReload ? `http://${getLocalIp()}:5173` : undefined;
+const capServerUrl = process.env.CAP_SERVER_URL?.trim();
+const isLiveReload = Boolean(capServerUrl) || process.env.CAP_DEV === 'true';
+const devUrl = capServerUrl || (isLiveReload ? `http://${getLocalIp()}:5173` : undefined);
 
 const config: CapacitorConfig = {
   appId: 'com.meugtd.tasks',
   appName: 'Meu GTD',
   webDir: 'dist',
   backgroundColor: '#09090b', // Evita flash branco ao iniciar no iOS/Android
-  server: isLiveReload
+  server: devUrl
     ? {
         url: devUrl,
-        cleartext: true,
+        cleartext: devUrl.startsWith('http://'),
       }
     : {
         androidScheme: 'https',
@@ -51,9 +52,9 @@ const config: CapacitorConfig = {
       resizeOnFullScreen: true,
     },
     StatusBar: {
-      overlaysWebView: true,
+      overlaysWebView: false,
       style: 'DARK',
-      backgroundColor: '#00000000',
+      backgroundColor: '#09090b',
     },
   },
 };

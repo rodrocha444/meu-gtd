@@ -1,10 +1,35 @@
 @import "tailwindcss";
 
 /* ==========================================================================
+   DESIGN SYSTEM TOKENS — MOBILE-FIRST, DYNAMIC TYPE & TOUCH TARGETS
+   ========================================================================== */
+
+@theme {
+  /* Escala tipográfica 100% em rem (acompanha Dynamic Type iOS / Font Scale Android) */
+  --text-2xs: 0.6875rem;      /* ~11px na escala base — micro-badges / contadores */
+  --text-2xs--line-height: 1.35;
+  --text-xs: 0.75rem;         /* 12px na escala base — metadados / labels */
+  --text-xs--line-height: 1.4;
+  --text-sm: 0.875rem;        /* 14px na escala base — texto secundário / botões */
+  --text-sm--line-height: 1.45;
+  --text-base: 1rem;          /* 16px na escala base — texto principal / inputs */
+  --text-base--line-height: 1.5;
+  --text-lg: 1.125rem;        /* 18px na escala base — títulos de seção/header */
+  --text-lg--line-height: 1.35;
+  --text-xl: 1.25rem;         /* 20px na escala base — títulos principais */
+  --text-xl--line-height: 1.3;
+
+  /* Alvos de toque mínimos (Apple HIG 44px / Material 48px) em rem */
+  --spacing-touch: 2.75rem;       /* 44px na escala base */
+  --spacing-touch-lg: 3rem;       /* 48px na escala base */
+}
+
+/* ==========================================================================
    NATIVE FEEL & SAFE AREAS - REGRAS ESTRITAS DE UI/UX CROSS-PLATFORM
    ========================================================================== */
 
 :root {
+  color-scheme: dark;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -12,6 +37,25 @@
   --keyboard-height: 0px;
   --app-height: 100%;
   --app-translate-y: 0px;
+
+  /* Tokens semânticos de layout & espaçamento (todos em rem para escalar com a fonte) */
+  --touch-target-min: 2.75rem;      /* 44px */
+  --touch-target-desktop: 2.25rem;  /* 36px */
+  --space-page-x: 1rem;             /* 16px */
+  --space-section: 1.25rem;         /* 20px */
+  --space-card: 1rem;               /* 16px */
+  --space-control-x: 0.875rem;      /* 14px */
+  --space-control-y: 0.625rem;      /* 10px */
+  --radius-control: 0.75rem;        /* 12px */
+  --radius-card: 1rem;              /* 16px */
+}
+
+/* Dynamic Type no iOS (Safari / PWA / Capacitor WKWebView):
+   Faz 1rem acompanhar o ajuste de Tamanho do Texto nas Configurações do iOS */
+@supports (-webkit-touch-callout: none) {
+  html {
+    font: -apple-system-body;
+  }
 }
 
 *,
@@ -62,39 +106,86 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
+  background-color: #09090b;
   overscroll-behavior: none;
   touch-action: manipulation;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
+  text-size-adjust: auto;
+  -webkit-text-size-adjust: auto;
 }
 
 #root {
   position: fixed;
-  top: 0;
+  top: var(--app-translate-y, 0px);
   left: 0;
   right: 0;
   width: 100%;
   height: var(--app-height, 100%);
-  transform: translateY(var(--app-translate-y, 0px));
+  background-color: #09090b;
   overflow: hidden;
-  transition: height 120ms cubic-bezier(0.16, 1, 0.3, 1), transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: height 120ms cubic-bezier(0.16, 1, 0.3, 1), top 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Garante tamanho mínimo de 16px no mobile para impedir auto-zoom e panning do Safari/PWA */
+/* Garante tamanho mínimo de 16px no mobile para impedir auto-zoom do Safari/PWA,
+   mas permite crescer com 1rem quando o usuário aumenta a fonte do dispositivo */
 @media (max-width: 640px) {
   input,
   textarea,
   select {
-    font-size: 16px !important;
+    font-size: max(1rem, 16px);
   }
+}
+
+/* ==========================================================================
+   UTILITÁRIOS DE ALVO DE TOQUE MOBILE (44x44px mínimo)
+   ========================================================================== */
+
+/* Alvo de toque mínimo direto (botões de ícone, chips, ações) */
+.touch-target {
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+}
+
+/* Altura mínima tocável para botões horizontais com label */
+.touch-target-y {
+  min-height: var(--touch-target-min);
+}
+
+@media (min-width: 768px) and (pointer: fine) {
+  .touch-target-responsive {
+    min-width: var(--touch-target-desktop);
+    min-height: var(--touch-target-desktop);
+  }
+
+  .touch-target-y-responsive {
+    min-height: var(--touch-target-desktop);
+  }
+}
+
+/* Expande a área de toque invisível para >= 44x44px em controles visualmente compactos
+   (ex: checkbox de tarefa, botões inline pequenos) sem distorcer o layout */
+.touch-hit-expand {
+  position: relative;
+}
+
+.touch-hit-expand::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+  width: 100%;
+  height: 100%;
 }
 
 /* Containers internos de rolagem isolada (ex: lista de tarefas e drawers) */
 .native-scroll-container {
   overflow-y: auto;
   overflow-x: hidden;
-  overscroll-behavior-y: contain;
+  overscroll-behavior-y: none;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   scrollbar-width: thin;
@@ -143,7 +234,7 @@ body {
 
 /* Barra de captura rápida (QuickCapture) adaptativa para PWA e iOS Nativo */
 .bottom-keyboard-aware {
-  padding-bottom: var(--safe-bottom, 0px);
+  padding-bottom: max(0.75rem, calc(var(--safe-bottom, 0px) + 0.375rem));
   margin-bottom: 0;
   transition: padding-bottom 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -361,14 +452,17 @@ body.keyboard-open .bottom-keyboard-aware {
   transition: all 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Área de toque expandida invisível no mobile/touch (34x34px) */
+/* Área de toque expandida invisível no mobile/touch (>= 44x44px) */
 .checklist-toggle::after {
   content: '';
   position: absolute;
-  top: -8px;
-  bottom: -8px;
-  left: -8px;
-  right: -8px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+  width: 100%;
+  height: 100%;
 }
 
 .checklist-toggle:hover {
