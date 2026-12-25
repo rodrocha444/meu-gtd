@@ -3,7 +3,8 @@ import {
   text,
   integer,
   index,
-  type AnySQLiteColumn,
+  primaryKey,
+  uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 import { relations, sql } from 'drizzle-orm';
 
@@ -13,14 +14,61 @@ import { relations, sql } from 'drizzle-orm';
 export type TaskStatus = 'pending' | 'completed';
 export type TaskPriority = 0 | 1 | 2 | 3; // 0: None, 1: Low, 2: Medium, 3: High
 export type RecurrenceMode = 'fixed' | 'after_completion';
+export type ShareRole = 'editor' | 'viewer';
+export type ShareAccessRole = 'owner' | ShareRole;
+export type ShareStatus = 'pending' | 'accepted';
+export type ShareTargetType = 'list' | 'task';
 
 /**
- * 1. TABELA DE LISTAS (GTD System Lists + Projetos Customizados)
+ * 0. TABELA DE USUÁRIOS E SESSÕES (Autenticação Multi-Usuário — Cloudflare D1)
+ */
+export const users = sqliteTable(
+  'users',
+  {
+    id: text('id').primaryKey(),
+    email: text('email').notNull().unique(),
+    passwordHash: text('password_hash').notNull(),
+    mustChangePassword: integer('must_change_password', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [index('idx_users_email').on(table.email)]
+);
+
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    index('idx_sessions_user_id').on(table.userId),
+    index('idx_sessions_expires_at').on(table.expiresAt),
+  ]
+);
+
+/**
+ * 1. TABELA DE LISTAS (GTD System Lists + Projetos Customizados por usuário)
  */
 export const lists = sqliteTable(
   'lists',
   {
-    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
     name: text('name').notNull(),
     color: text('color').notNull().default('#6366f1'),
     icon: text('icon').notNull().default('inbox'),
@@ -32,7 +80,10 @@ export const lists = sqliteTable(
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
   },
-  (table) => [index('idx_lists_sort_order').on(table.sortOrder)]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index('idx_lists_user_sort').on(table.userId, table.sortOrder),
+  ]
 );
 
 /**
@@ -41,7 +92,10 @@ export const lists = sqliteTable(
 export const tasks = sqliteTable(
   'tasks',
   {
-    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
     title: text('title').notNull(),
     description: text('description').notNull().default(''), // Markdown
     status: text('status', { enum: ['pending', 'completed'] })
@@ -51,26 +105,21 @@ export const tasks = sqliteTable(
     priority: integer('priority')
       .$type<TaskPriority>()
       .notNull()
-      .default(0), // 0: None, 1: Low, 2: Medium, 3: High
+      .default(0),
     isPinned: integer('is_pinned', { mode: 'boolean' })
       .notNull()
       .default(false),
     dueDate: integer('due_date', { mode: 'timestamp_ms' }),
-    recurrenceRule: text('recurrence_rule'), // RRule RFC 5545 (ex: "FREQ=DAILY;INTERVAL=1")
+    recurrenceRule: text('recurrence_rule'),
     recurrenceMode: text('recurrence_mode', {
       enum: ['fixed', 'after_completion'],
     })
       .$type<RecurrenceMode>()
       .notNull()
-      .default('fixed'), // 'fixed' = pela data agendada; 'after_completion' = após o dia de conclusão
-    reminders: text('reminders'), // JSON serializado de TaskReminder[]
-    listId: text('list_id')
-      .notNull()
-      .references(() => lists.id, { onDelete: 'cascade' }),
-    parentTaskId: text('parent_task_id').references(
-      (): AnySQLiteColumn => tasks.id,
-      { onDelete: 'cascade' }
-    ),
+      .default('fixed'),
+    reminders: text('reminders'),
+    listId: text('list_id').notNull(),
+    parentTaskId: text('parent_task_id'),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .notNull()
@@ -82,40 +131,14 @@ export const tasks = sqliteTable(
     deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
   },
   (table) => [
-    index('idx_tasks_list_status').on(table.listId, table.status),
-    index('idx_tasks_due_date').on(table.dueDate),
-    index('idx_tasks_parent').on(table.parentTaskId),
-    index('idx_tasks_priority').on(table.priority),
-    index('idx_tasks_deleted_at').on(table.deletedAt),
+    primaryKey({ columns: [table.userId, table.id] }),
+    index('idx_tasks_user_list_status').on(table.userId, table.listId, table.status),
+    index('idx_tasks_user_due_date').on(table.userId, table.dueDate),
+    index('idx_tasks_user_parent').on(table.userId, table.parentTaskId),
+    index('idx_tasks_user_priority').on(table.userId, table.priority),
+    index('idx_tasks_user_deleted_at').on(table.userId, table.deletedAt),
   ]
 );
-
-/**
- * RELAÇÕES DO DRIZZLE ORM
- */
-export const listsRelations = relations(lists, ({ many }) => ({
-  tasks: many(tasks),
-}));
-
-export const tasksRelations = relations(tasks, ({ one, many }) => ({
-  list: one(lists, {
-    fields: [tasks.listId],
-    references: [lists.id],
-  }),
-  parentTask: one(tasks, {
-    fields: [tasks.parentTaskId],
-    references: [tasks.id],
-    relationName: 'subtasks',
-  }),
-  subtasks: many(tasks, {
-    relationName: 'subtasks',
-  }),
-}));
-
-export type ListRecord = typeof lists.$inferSelect;
-export type NewListRecord = typeof lists.$inferInsert;
-export type TaskRecord = typeof tasks.$inferSelect;
-export type NewTaskRecord = typeof tasks.$inferInsert;
 
 /**
  * 3. TABELA DE PASTAS DE ANOTAÇÕES (Note Folders)
@@ -123,7 +146,10 @@ export type NewTaskRecord = typeof tasks.$inferInsert;
 export const noteFolders = sqliteTable(
   'note_folders',
   {
-    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
     name: text('name').notNull(),
     color: text('color').notNull().default('#8b5cf6'),
     icon: text('icon').notNull().default('folder'),
@@ -137,8 +163,9 @@ export const noteFolders = sqliteTable(
       .default(sql`(unixepoch() * 1000)`),
   },
   (table) => [
-    index('idx_note_folders_sort_order').on(table.sortOrder),
-    index('idx_note_folders_parent_id').on(table.parentId),
+    primaryKey({ columns: [table.userId, table.id] }),
+    index('idx_note_folders_user_sort').on(table.userId, table.sortOrder),
+    index('idx_note_folders_user_parent').on(table.userId, table.parentId),
   ]
 );
 
@@ -148,12 +175,13 @@ export const noteFolders = sqliteTable(
 export const notes = sqliteTable(
   'notes',
   {
-    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
     title: text('title').notNull(),
-    content: text('content').notNull().default(''), // Markdown / texto
-    folderId: text('folder_id').references(() => noteFolders.id, {
-      onDelete: 'set null',
-    }),
+    content: text('content').notNull().default(''),
+    folderId: text('folder_id'),
     isPinned: integer('is_pinned', { mode: 'boolean' })
       .notNull()
       .default(false),
@@ -168,25 +196,150 @@ export const notes = sqliteTable(
     deletedAt: integer('deleted_at', { mode: 'timestamp_ms' }),
   },
   (table) => [
-    index('idx_notes_folder').on(table.folderId),
-    index('idx_notes_updated_at').on(table.updatedAt),
-    index('idx_notes_pinned').on(table.isPinned),
-    index('idx_notes_deleted_at').on(table.deletedAt),
+    primaryKey({ columns: [table.userId, table.id] }),
+    index('idx_notes_user_folder').on(table.userId, table.folderId),
+    index('idx_notes_user_updated').on(table.userId, table.updatedAt),
+    index('idx_notes_user_pinned').on(table.userId, table.isPinned),
+    index('idx_notes_user_deleted_at').on(table.userId, table.deletedAt),
   ]
 );
 
-export const noteFoldersRelations = relations(noteFolders, ({ many }) => ({
+/**
+ * 5. TABELA DE COMPARTILHAMENTO DE LISTAS / PROJETOS (List Shares)
+ */
+export const listShares = sqliteTable(
+  'list_shares',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    listId: text('list_id').notNull(),
+    sharedWithUserId: text('shared_with_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['editor', 'viewer'] })
+      .$type<ShareRole>()
+      .notNull()
+      .default('editor'),
+    status: text('status', { enum: ['pending', 'accepted'] })
+      .$type<ShareStatus>()
+      .notNull()
+      .default('pending'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    uniqueIndex('uq_list_shares_owner_list_target').on(
+      table.ownerId,
+      table.listId,
+      table.sharedWithUserId
+    ),
+    index('idx_list_shares_owner_list').on(table.ownerId, table.listId),
+    index('idx_list_shares_target_status').on(
+      table.sharedWithUserId,
+      table.status
+    ),
+  ]
+);
+
+/**
+ * 6. TABELA DE COMPARTILHAMENTO DE TAREFAS INDIVIDUAIS (Task Shares)
+ */
+export const taskShares = sqliteTable(
+  'task_shares',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    taskId: text('task_id').notNull(),
+    sharedWithUserId: text('shared_with_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['editor', 'viewer'] })
+      .$type<ShareRole>()
+      .notNull()
+      .default('editor'),
+    status: text('status', { enum: ['pending', 'accepted'] })
+      .$type<ShareStatus>()
+      .notNull()
+      .default('pending'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    uniqueIndex('uq_task_shares_owner_task_target').on(
+      table.ownerId,
+      table.taskId,
+      table.sharedWithUserId
+    ),
+    index('idx_task_shares_owner_task').on(table.ownerId, table.taskId),
+    index('idx_task_shares_target_status').on(
+      table.sharedWithUserId,
+      table.status
+    ),
+  ]
+);
+
+/**
+ * RELAÇÕES DO DRIZZLE ORM
+ */
+export const usersRelations = relations(users, ({ many }) => ({
+  sessions: many(sessions),
+  lists: many(lists),
+  tasks: many(tasks),
+  noteFolders: many(noteFolders),
   notes: many(notes),
 }));
 
-export const notesRelations = relations(notes, ({ one }) => ({
-  folder: one(noteFolders, {
-    fields: [notes.folderId],
-    references: [noteFolders.id],
+export const listsRelations = relations(lists, ({ one }) => ({
+  user: one(users, {
+    fields: [lists.userId],
+    references: [users.id],
   }),
 }));
 
+export const tasksRelations = relations(tasks, ({ one }) => ({
+  user: one(users, {
+    fields: [tasks.userId],
+    references: [users.id],
+  }),
+}));
+
+export const noteFoldersRelations = relations(noteFolders, ({ one }) => ({
+  user: one(users, {
+    fields: [noteFolders.userId],
+    references: [users.id],
+  }),
+}));
+
+export const notesRelations = relations(notes, ({ one }) => ({
+  user: one(users, {
+    fields: [notes.userId],
+    references: [users.id],
+  }),
+}));
+
+export type UserRecord = typeof users.$inferSelect;
+export type NewUserRecord = typeof users.$inferInsert;
+export type ListRecord = typeof lists.$inferSelect;
+export type NewListRecord = typeof lists.$inferInsert;
+export type TaskRecord = typeof tasks.$inferSelect;
+export type NewTaskRecord = typeof tasks.$inferInsert;
 export type NoteFolderRecord = typeof noteFolders.$inferSelect;
 export type NewNoteFolderRecord = typeof noteFolders.$inferInsert;
 export type NoteRecord = typeof notes.$inferSelect;
 export type NewNoteRecord = typeof notes.$inferInsert;
+export type ListShareRecord = typeof listShares.$inferSelect;
+export type NewListShareRecord = typeof listShares.$inferInsert;
+export type TaskShareRecord = typeof taskShares.$inferSelect;
+export type NewTaskShareRecord = typeof taskShares.$inferInsert;

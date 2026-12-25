@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "meu-gtd",
+  "account_id": "211a63dc831eb976439d3d03b4174b3a",
+  "main": "worker/index.ts",
+  "compatibility_date": "2025-03-01",
+  "routes": [
+    {
+      "pattern": "meu-gtd.rdg.social.br",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "meu-gtd-db",
+      "database_id": "f1d8659c-cc0c-4045-b1c6-0c0ed16fc5ba",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "ALLOWED_ORIGINS": ""
+  }
+}

@@ -31,11 +31,13 @@ Thumbs.db
 .env.*
 !.env.example
 
-# Local SQLite databases
+# Local SQLite databases & Cloudflare Wrangler
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
+.wrangler
+scripts/seed-migrated-data.sql
 
 # Capacitor Android
 android/.gradle

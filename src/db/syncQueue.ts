@@ -4,6 +4,21 @@ import type { UINote, UINoteFolder } from '../types/note';
 
 export const SYNC_QUEUE_STORAGE_KEY = 'meu_gtd_sync_outbox';
 
+let activeSyncUserId: string | null = null;
+
+/**
+ * Define o usuário ativo para isolar a fila de mutações offline por conta no localStorage
+ */
+export function setActiveSyncUserId(userId: string | null): void {
+  activeSyncUserId = userId;
+}
+
+export function getSyncQueueStorageKey(): string {
+  return activeSyncUserId
+    ? `${SYNC_QUEUE_STORAGE_KEY}_${activeSyncUserId}`
+    : SYNC_QUEUE_STORAGE_KEY;
+}
+
 export type TaskMutationPayload = {
   title?: string;
   description?: string;
@@ -15,7 +30,6 @@ export type TaskMutationPayload = {
   recurrenceMode?: RecurrenceMode;
   reminders?: import('../types/task').TaskReminder[];
   listId?: string;
-  parentTaskId?: string | null;
   sortOrder?: number;
   completedAt?: number | null;
   deletedAt?: number | null;
@@ -48,11 +62,13 @@ export type SyncMutation =
       type: 'CREATE_TASK';
       task: TaskRecordUI;
       createdAt: number;
+      sourceSharedTaskId?: string;
     }
   | {
       id: string;
       type: 'UPDATE_TASK';
       taskId: string;
+      ownerId?: string;
       updates: TaskMutationPayload;
       updatedAt: number;
     }
@@ -60,6 +76,7 @@ export type SyncMutation =
       id: string;
       type: 'DELETE_TASK';
       taskId: string;
+      ownerId?: string;
       deletedAt: number;
     }
   | {
@@ -156,7 +173,7 @@ function setStorageItem(key: string, value: string): void {
  */
 export function getPendingMutations(): SyncMutation[] {
   try {
-    const raw = getStorageItem(SYNC_QUEUE_STORAGE_KEY);
+    const raw = getStorageItem(getSyncQueueStorageKey());
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -171,7 +188,7 @@ export function getPendingMutations(): SyncMutation[] {
  */
 function persistQueue(queue: SyncMutation[]): void {
   try {
-    setStorageItem(SYNC_QUEUE_STORAGE_KEY, JSON.stringify(queue));
+    setStorageItem(getSyncQueueStorageKey(), JSON.stringify(queue));
     // Dispara evento customizado se estiver no browser
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(
@@ -190,14 +207,25 @@ function persistQueue(queue: SyncMutation[]): void {
  */
 export function enqueueMutation(
   mutationData:
-    | { type: 'CREATE_TASK'; task: TaskRecordUI; createdAt?: number }
+    | {
+        type: 'CREATE_TASK';
+        task: TaskRecordUI;
+        createdAt?: number;
+        sourceSharedTaskId?: string;
+      }
     | {
         type: 'UPDATE_TASK';
         taskId: string;
+        ownerId?: string;
         updates: TaskMutationPayload;
         updatedAt?: number;
       }
-    | { type: 'DELETE_TASK'; taskId: string; deletedAt?: number }
+    | {
+        type: 'DELETE_TASK';
+        taskId: string;
+        ownerId?: string;
+        deletedAt?: number;
+      }
     | { type: 'CREATE_LIST'; list: ListRecordUI; createdAt?: number }
     | { type: 'DELETE_LIST'; listId: string; deletedAt?: number }
     | { type: 'CREATE_NOTE'; note: UINote; createdAt?: number }
@@ -229,12 +257,14 @@ export function enqueueMutation(
       type: 'CREATE_TASK',
       task: mutationData.task,
       createdAt: mutationData.createdAt ?? now,
+      sourceSharedTaskId: mutationData.sourceSharedTaskId,
     };
   } else if (mutationData.type === 'UPDATE_TASK') {
     newMutation = {
       id,
       type: 'UPDATE_TASK',
       taskId: mutationData.taskId,
+      ownerId: mutationData.ownerId,
       updates: mutationData.updates,
       updatedAt: mutationData.updatedAt ?? now,
     };
@@ -243,6 +273,7 @@ export function enqueueMutation(
       id,
       type: 'DELETE_TASK',
       taskId: mutationData.taskId,
+      ownerId: mutationData.ownerId,
       deletedAt: mutationData.deletedAt ?? now,
     };
   } else if (mutationData.type === 'CREATE_LIST') {

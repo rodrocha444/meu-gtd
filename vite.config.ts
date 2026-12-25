@@ -3,7 +3,13 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
+import { readFileSync } from 'fs';
 import { execSync } from 'child_process';
+
+const pkg = JSON.parse(
+  readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')
+) as { version?: string };
+const appVersion = pkg.version ?? '0.0.0';
 
 let commitHash = '';
 try {
@@ -13,14 +19,14 @@ try {
 }
 const buildTime = new Date().toISOString();
 
-const repoName = process.env.GITHUB_REPOSITORY?.split('/')[1];
-const isUserPages = repoName?.endsWith('.github.io');
-const defaultBase = process.env.GITHUB_ACTIONS && repoName && !isUserPages ? `/${repoName}/` : '/';
-const base = process.env.BASE_PATH ?? defaultBase;
+const base = process.env.BASE_PATH ?? '/';
+const vitePort = Number(process.env.VITE_PORT) || 5173;
+const workerPort = Number(process.env.WORKER_PORT) || 8787;
 
 export default defineConfig({
   base,
   define: {
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersion),
     'import.meta.env.VITE_APP_BUILD_TIME': JSON.stringify(buildTime),
     'import.meta.env.VITE_COMMIT_HASH': JSON.stringify(commitHash),
   },
@@ -42,6 +48,7 @@ export default defineConfig({
       ],
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,woff,woff2}'],
+        navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
@@ -55,7 +62,14 @@ export default defineConfig({
   },
   server: {
     host: true,
-    port: 5173,
+    port: vitePort,
+    strictPort: true,
+    proxy: {
+      '/api': {
+        target: `http://127.0.0.1:${workerPort}`,
+        changeOrigin: true,
+      },
+    },
   },
   build: {
     outDir: 'dist',
