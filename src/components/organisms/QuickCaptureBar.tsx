@@ -34,8 +34,8 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
           onChange={(e) => onChange(e.target.value)}
           placeholder={
             activeView === 'completed'
-              ? 'Capturar nova tarefa para Inbox...'
-              : 'Capturar... ex: "Checklist viatura M-1042 amanhã !alta ~operacional" ou "Treino TAF a cada 2 dias"'
+              ? 'Nova tarefa na Inbox...'
+              : 'Nova tarefa...'
           }
           className="flex-1 min-w-0 w-full min-h-10 bg-transparent text-base sm:text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none"
         />

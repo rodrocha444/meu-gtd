@@ -602,12 +602,18 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
 
   // Inicializa listeners nativos do Capacitor (Teclado + StatusBar Dark)
   useEffect(() => {
+    let isMounted = true;
     void NativeBridge.syncStatusBarTheme('dark');
     let cleanupKeyboard: (() => void) | undefined;
     void NativeBridge.registerKeyboardListeners().then((fn) => {
-      cleanupKeyboard = fn;
+      if (isMounted) {
+        cleanupKeyboard = fn;
+      } else {
+        fn();
+      }
     });
     return () => {
+      isMounted = false;
       if (cleanupKeyboard) cleanupKeyboard();
     };
   }, []);

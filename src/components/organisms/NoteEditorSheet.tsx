@@ -699,7 +699,7 @@ export const NoteEditorSheet: React.FC<NoteEditorSheetProps> = ({
             }
             className={`wysiwyg-content ${
               previewMode === 'preview'
-                ? 'wysiwyg-preview cursor-default px-4 py-3.5 rounded-r-2xl rounded-l-xs bg-zinc-800/30 border-l-2 border-violet-500/60 mb-6'
+                ? 'wysiwyg-preview cursor-default pb-10'
                 : 'min-h-[320px] pb-10 cursor-text'
             }`}
           />
