@@ -59,11 +59,11 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 
         <p className="text-xs text-zinc-400 leading-relaxed">{description}</p>
 
-        <div className="flex gap-2 pt-1">
+        <div className="flex gap-2.5 pt-1">
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-300 transition-colors"
+            className="flex-1 min-h-11 md:min-h-10 py-2.5 px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-sm font-semibold text-zinc-200 transition-all active:scale-[0.98]"
           >
             {cancelLabel}
           </button>
@@ -71,7 +71,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             type="button"
             autoFocus
             onClick={onConfirm}
-            className={`flex-1 py-2.5 rounded-xl text-xs font-semibold text-white shadow-lg transition-colors ${confirmClass}`}
+            className={`flex-1 min-h-11 md:min-h-10 py-2.5 px-4 rounded-xl text-sm font-semibold text-white shadow-lg transition-all active:scale-[0.98] ${confirmClass}`}
           >
             {confirmLabel}
           </button>

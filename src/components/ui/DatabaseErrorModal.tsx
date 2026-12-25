@@ -9,6 +9,8 @@ import {
   X,
 } from 'lucide-react';
 import { NativeBridge } from '../../lib/native';
+import { IconButton } from '../atoms/IconButton';
+import { Button } from '../atoms/Button';
 
 export interface DatabaseErrorInfo {
   title?: string;
@@ -116,7 +118,7 @@ export const DatabaseErrorModal: React.FC<DatabaseErrorModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span
-                  className={`inline-block px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-md border ${
+                  className={`inline-block px-2 py-0.5 text-2xs font-semibold uppercase tracking-wider rounded-md border ${
                     isNet
                       ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
                       : 'bg-red-500/15 border-red-500/30 text-red-300'
@@ -134,13 +136,9 @@ export const DatabaseErrorModal: React.FC<DatabaseErrorModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleClose}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-colors"
-          >
+          <IconButton aria-label="Fechar aviso" onClick={handleClose}>
             <X className="w-5 h-5" />
-          </button>
+          </IconButton>
         </div>
 
         {/* Descrição e Operação */}
@@ -166,20 +164,20 @@ export const DatabaseErrorModal: React.FC<DatabaseErrorModalProps> = ({
             <button
               type="button"
               onClick={() => setShowDetails((prev) => !prev)}
-              className="w-full flex items-center justify-between px-3 py-2 text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 transition-colors"
+              className="w-full min-h-11 md:min-h-9 flex items-center justify-between px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 transition-colors"
             >
               <span className="flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-400/80" />
+                <AlertTriangle className="w-4 h-4 text-amber-400/80" />
                 <span>Detalhes técnicos</span>
               </span>
               {showDetails ? (
-                <ChevronUp className="w-3.5 h-3.5" />
+                <ChevronUp className="w-4 h-4" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
+                <ChevronDown className="w-4 h-4" />
               )}
             </button>
             {showDetails && (
-              <div className="p-3 border-t border-zinc-800/60 text-[11px] font-mono text-zinc-400 bg-zinc-950/90 break-words max-h-36 overflow-y-auto select-text">
+              <div className="p-3 border-t border-zinc-800/60 text-xs font-mono text-zinc-400 bg-zinc-950/90 break-words max-h-36 overflow-y-auto select-text">
                 {error.detail}
               </div>
             )}
@@ -187,26 +185,22 @@ export const DatabaseErrorModal: React.FC<DatabaseErrorModalProps> = ({
         )}
 
         {/* Ações */}
-        <div className="flex gap-2 pt-2">
-          <button
-            type="button"
-            onClick={handleClose}
-            className="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-750 text-xs font-semibold text-zinc-200 transition-colors"
-          >
+        <div className="flex gap-2.5 pt-2">
+          <Button variant="secondary" onClick={handleClose} className="flex-1">
             Fechar
-          </button>
+          </Button>
           {retryHandler && (
-            <button
-              type="button"
+            <Button
+              variant="primary"
               disabled={isRetrying}
               onClick={() => void handleRetryClick()}
-              className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 disabled:opacity-50 text-xs font-semibold text-white shadow-lg shadow-indigo-600/20 transition-colors flex items-center justify-center gap-2"
+              className="flex-1 shadow-lg shadow-indigo-600/20"
             >
               <RefreshCw
-                className={`w-3.5 h-3.5 ${isRetrying ? 'animate-spin' : ''}`}
+                className={`w-4 h-4 ${isRetrying ? 'animate-spin' : ''}`}
               />
               <span>{isRetrying ? 'Tentando...' : 'Tentar Novamente'}</span>
-            </button>
+            </Button>
           )}
         </div>
       </div>

@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Folder, X } from 'lucide-react';
 import { NativeBridge } from '../../lib/native';
 import { SheetHandle } from '../atoms/SheetHandle';
+import { IconButton } from '../atoms/IconButton';
+import { Button } from '../atoms/Button';
 
 import type { UINoteFolder } from '../../types/note';
 
@@ -93,14 +95,14 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
               <Folder className="w-4 h-4" />
             </div>
             <div>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-violet-400">
+              <span className="text-xs font-semibold uppercase tracking-wider text-violet-400">
                 {initialFolder
                   ? 'Configurações da Pasta'
                   : parentFolder
                   ? `Subpasta de "${parentFolder.name}"`
                   : 'Diretório Raiz'}
               </span>
-              <h3 className="text-sm font-bold text-zinc-100">
+              <h3 className="text-base font-bold text-zinc-100">
                 {initialFolder
                   ? 'Renomear Pasta'
                   : parentFolder
@@ -109,19 +111,14 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
               </h3>
             </div>
           </div>
-          <button
-            type="button"
-            aria-label="Fechar modal"
-            onClick={onClose}
-            className="p-1 text-zinc-400 hover:text-zinc-100"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <IconButton aria-label="Fechar modal" onClick={onClose}>
+            <X className="w-5 h-5" />
+          </IconButton>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
               Nome da Pasta
             </label>
             <input
@@ -130,12 +127,12 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ex: Instrução Policial, Estudos, Rascunhos..."
-              className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 focus:border-violet-500 focus:outline-none text-sm text-zinc-100 placeholder-zinc-600 transition-colors"
+              className="w-full min-h-11 px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 focus:border-violet-500 focus:outline-none text-base sm:text-sm text-zinc-100 placeholder-zinc-600 transition-colors"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">
               Cor de Identificação
             </label>
             <div className="flex flex-wrap gap-2.5">
@@ -147,7 +144,7 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
                     void NativeBridge.hapticLightImpact();
                     setColor(c);
                   }}
-                  className={`w-7 h-7 rounded-full transition-transform ${
+                  className={`w-9 h-9 md:w-8 md:h-8 rounded-full transition-transform touch-hit-expand ${
                     color === c
                       ? 'scale-115 ring-2 ring-offset-2 ring-offset-zinc-900 ring-white'
                       : 'hover:scale-105 opacity-80 hover:opacity-100'
@@ -159,21 +156,18 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-colors"
-            >
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <Button variant="secondary" onClick={onClose} className="flex-1 sm:flex-none">
               Cancelar
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              variant="accent"
               disabled={!name.trim()}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="flex-1 sm:flex-none"
             >
               {initialFolder ? 'Salvar Alterações' : 'Criar Pasta'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>
