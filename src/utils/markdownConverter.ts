@@ -1,3 +1,5 @@
+import { normalizeLinkHref } from './linkify';
+
 /**
  * Utilitário para conversão bidirecional e sanitização entre Markdown legado e HTML WYSIWYG
  */
@@ -25,6 +27,12 @@ export function markdownToHtml(md: string): string {
 
   const formatInline = (text: string): string => {
     return text
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (full, label: string, rawHref: string) => {
+        const safeHref = normalizeLinkHref(rawHref);
+        if (!safeHref) return full;
+        const escapedHref = safeHref.replace(/"/g, '&quot;');
+        return `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+      })
       .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
       .replace(/\*(.*?)\*/g, '<em>$1</em>')
       .replace(/~~(.*?)~~/g, '<del>$1</del>')

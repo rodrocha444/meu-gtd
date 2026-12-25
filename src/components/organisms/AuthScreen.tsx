@@ -7,7 +7,6 @@ import {
 } from '../../lib/auth';
 import { NativeBridge } from '../../lib/native';
 import { PasswordInput } from '../molecules/PasswordInput';
-import { BuildInfo } from '../atoms/BuildInfo';
 
 type AuthMode = 'login' | 'register';
 
@@ -229,8 +228,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </button>
             </form>
           </div>
-
-          <BuildInfo className="text-center" />
         </div>
       </div>
     </div>

@@ -22,6 +22,7 @@ import {
   createChecklistRowHtml,
   normalizeChecklistHtml,
 } from '../../utils/markdownConverter';
+import { linkifyHtml, normalizeLinkHref } from '../../utils/linkify';
 import {
   compressAndConvertToBase64,
   pickImageFile,
@@ -157,7 +158,9 @@ export const NoteEditorSheet: React.FC<NoteEditorSheetProps> = ({
         initialMode ?? (note.title.trim() || note.content.trim() ? 'preview' : 'edit');
       setPreviewMode(resolvedMode);
 
-      const initialHtml = normalizeChecklistHtml(markdownToHtml(note.content));
+      const initialHtml = linkifyHtml(
+        normalizeChecklistHtml(markdownToHtml(note.content))
+      );
       setRawHtml(initialHtml);
 
       if (editorRef.current && !isInternalTypingRef.current) {
@@ -309,6 +312,16 @@ export const NoteEditorSheet: React.FC<NoteEditorSheetProps> = ({
     handleContentSync();
   };
 
+  const applyLinkifyToEditor = () => {
+    if (!editorRef.current) return;
+    const currentHtml = editorRef.current.innerHTML;
+    const linkedHtml = linkifyHtml(currentHtml);
+    if (linkedHtml !== currentHtml) {
+      editorRef.current.innerHTML = linkedHtml;
+      handleContentSync();
+    }
+  };
+
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     const imageFile = extractImageFromClipboard(e);
     if (imageFile) {
@@ -321,6 +334,30 @@ export const NoteEditorSheet: React.FC<NoteEditorSheetProps> = ({
           console.error('Erro ao colar imagem:', err);
         }
       })();
+      return;
+    }
+
+    const pastedText = e.clipboardData.getData('text/plain').trim();
+    if (
+      pastedText &&
+      !/\s/.test(pastedText) &&
+      /^(?:https?:\/\/|www\.)/i.test(pastedText)
+    ) {
+      const safeHref = normalizeLinkHref(pastedText);
+      if (safeHref) {
+        e.preventDefault();
+        const escapedHref = safeHref.replace(/"/g, '&quot;');
+        const escapedText = pastedText
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+        document.execCommand(
+          'insertHTML',
+          false,
+          `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer">${escapedText}</a>`
+        );
+        handleContentSync();
+      }
     }
   };
 
@@ -478,6 +515,25 @@ export const NoteEditorSheet: React.FC<NoteEditorSheetProps> = ({
   const handleEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
 
+    const anchorEl = target.closest('a') as HTMLAnchorElement | null;
+    if (anchorEl) {
+      const safeHref = normalizeLinkHref(anchorEl.getAttribute('href') ?? '');
+      if (safeHref) {
+        if (previewMode === 'preview') {
+          e.stopPropagation();
+          void NativeBridge.hapticLightImpact();
+          return;
+        }
+        if (e.metaKey || e.ctrlKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          void NativeBridge.hapticLightImpact();
+          window.open(safeHref, '_blank', 'noopener,noreferrer');
+          return;
+        }
+      }
+    }
+
     if (target.tagName.toLowerCase() === 'img') {
       e.stopPropagation();
       void NativeBridge.hapticLightImpact();
@@ -582,7 +638,10 @@ export const NoteEditorSheet: React.FC<NoteEditorSheetProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setPreviewMode('preview')}
+                onClick={() => {
+                  applyLinkifyToEditor();
+                  setPreviewMode('preview');
+                }}
                 className={`min-h-9 md:min-h-8 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                   previewMode === 'preview'
                     ? 'bg-zinc-800 text-zinc-100'

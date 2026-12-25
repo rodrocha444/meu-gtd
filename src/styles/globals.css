@@ -436,6 +436,20 @@ body.keyboard-open .bottom-keyboard-aware {
   font-size: 0.8em;
 }
 
+.wysiwyg-content a {
+  color: #a78bfa;
+  text-decoration: underline;
+  text-decoration-color: rgba(167, 139, 250, 0.5);
+  text-underline-offset: 2px;
+  word-break: break-word;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.wysiwyg-content a:hover {
+  color: #c4b5fd;
+}
+
 .wysiwyg-content hr {
   border: none;
   border-top: 1px solid rgba(63, 63, 70, 0.6);

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check } from 'lucide-react';
 import { NativeBridge } from '../../lib/native';
+import { normalizeLinkHref, splitTextWithLinks } from '../../utils/linkify';
 
 interface RichMarkdownRendererProps {
   content: string;
@@ -8,34 +9,87 @@ interface RichMarkdownRendererProps {
   className?: string;
 }
 
+const LINK_CLASS_NAME =
+  'text-indigo-400 hover:text-indigo-300 underline decoration-indigo-400/50 underline-offset-2 break-all transition-colors';
+
+function renderAutoLinks(text: string, keyPrefix: string): React.ReactNode[] {
+  const segments = splitTextWithLinks(text);
+  return segments.map((segment, idx) => {
+    if (segment.type === 'link' && segment.href) {
+      return (
+        <a
+          key={`${keyPrefix}-link-${idx}`}
+          href={segment.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => {
+            e.stopPropagation();
+            void NativeBridge.hapticLightImpact();
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className={LINK_CLASS_NAME}
+        >
+          {segment.text}
+        </a>
+      );
+    }
+    return <React.Fragment key={`${keyPrefix}-txt-${idx}`}>{segment.text}</React.Fragment>;
+  });
+}
+
 /**
- * Renderizador de formatações em linha (Inline Markdown)
+ * Renderizador de formatações em linha (Inline Markdown + Links)
  */
 function renderInlineFormatting(text: string): React.ReactNode[] {
-  // Regex para combinar negrito, itálico, tachado, destaque e código inline
+  // Regex para combinar links Markdown, negrito, itálico, tachado, destaque e código inline
   const tokens = text.split(
-    /(\*\*.*?\*\*|\*.*?\*|~~.*?~~|==.*?==|`.*?`)/g
+    /(\[[^\]]+\]\([^)\s]+\)|\*\*.*?\*\*|\*.*?\*|~~.*?~~|==.*?==|`.*?`)/g
   );
 
   return tokens.map((token, index) => {
+    const mdLinkMatch = token.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+    if (mdLinkMatch) {
+      const label = mdLinkMatch[1] ?? '';
+      const rawHref = mdLinkMatch[2] ?? '';
+      const safeHref = normalizeLinkHref(rawHref);
+      if (safeHref) {
+        return (
+          <a
+            key={index}
+            href={safeHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => {
+              e.stopPropagation();
+              void NativeBridge.hapticLightImpact();
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+            className={LINK_CLASS_NAME}
+          >
+            {label}
+          </a>
+        );
+      }
+      return token;
+    }
     if (token.startsWith('**') && token.endsWith('**') && token.length >= 4) {
       return (
         <strong key={index} className="font-bold text-zinc-100">
-          {token.slice(2, -2)}
+          {renderAutoLinks(token.slice(2, -2), `b-${index}`)}
         </strong>
       );
     }
     if (token.startsWith('*') && token.endsWith('*') && token.length >= 2) {
       return (
         <em key={index} className="italic text-zinc-200">
-          {token.slice(1, -1)}
+          {renderAutoLinks(token.slice(1, -1), `i-${index}`)}
         </em>
       );
     }
     if (token.startsWith('~~') && token.endsWith('~~') && token.length >= 4) {
       return (
         <del key={index} className="line-through text-zinc-500">
-          {token.slice(2, -2)}
+          {renderAutoLinks(token.slice(2, -2), `d-${index}`)}
         </del>
       );
     }
@@ -45,7 +99,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
           key={index}
           className="bg-amber-400/20 text-amber-300 px-1 py-0.5 rounded border border-amber-400/30"
         >
-          {token.slice(2, -2)}
+          {renderAutoLinks(token.slice(2, -2), `m-${index}`)}
         </mark>
       );
     }
@@ -59,7 +113,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
         </code>
       );
     }
-    return token;
+    return <React.Fragment key={index}>{renderAutoLinks(token, `p-${index}`)}</React.Fragment>;
   });
 }
 
