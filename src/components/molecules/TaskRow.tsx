@@ -9,7 +9,6 @@ import type { UITask } from '../../types/task';
 
 export interface TaskRowProps {
   task: UITask;
-  subtasks: UITask[];
   listName: string;
   isSelected: boolean;
   onSelect: (task: UITask) => void;
@@ -19,7 +18,6 @@ export interface TaskRowProps {
 
 export const TaskRow: React.FC<TaskRowProps> = ({
   task,
-  subtasks,
   listName,
   isSelected,
   onSelect,
@@ -27,6 +25,39 @@ export const TaskRow: React.FC<TaskRowProps> = ({
   onDelete,
 }) => {
   const isDone = task.status === 'completed';
+  const isViewerOnly = task.accessRole === 'viewer';
+  const canDelete = !task.accessRole || task.accessRole === 'owner';
+
+  const effectiveListName =
+    task.sharedVia === 'task'
+      ? task.sharedListName && task.sharedListName !== 'Inbox'
+        ? task.sharedListName
+        : 'Compartilhada'
+      : listName;
+
+  const shareBadge = useMemo(() => {
+    if (task.sharedVia) {
+      if (isViewerOnly) {
+        return {
+          label: task.ownerEmail
+            ? `Leitura • ${task.ownerEmail}`
+            : 'Somente leitura',
+          variant: 'readonly' as const,
+        };
+      }
+      return {
+        label: task.ownerEmail ? `De ${task.ownerEmail}` : 'Compartilhada',
+        variant: 'shared' as const,
+      };
+    }
+    if ((task.shareCount ?? 0) > 0) {
+      return {
+        label: `Compartilhada (${task.shareCount})`,
+        variant: 'shared' as const,
+      };
+    }
+    return null;
+  }, [task.sharedVia, task.ownerEmail, task.shareCount, isViewerOnly]);
 
   const isOverdue = useMemo(() => {
     if (task.status !== 'pending' || !task.dueDate) return false;
@@ -70,11 +101,6 @@ export const TaskRow: React.FC<TaskRowProps> = ({
     [task.description]
   );
 
-  const completedSubtasksCount = useMemo(
-    () => subtasks.filter((s) => s.status === 'completed').length,
-    [subtasks]
-  );
-
   return (
     <div
       onClick={() => onSelect(task)}
@@ -89,6 +115,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
         <PriorityCheckbox
           status={task.status}
           priority={task.priority}
+          disabled={isViewerOnly}
           onToggle={() =>
             onToggleStatus(
               task,
@@ -112,37 +139,38 @@ export const TaskRow: React.FC<TaskRowProps> = ({
           </span>
         </div>
 
-        {/* Metadados GTD: Lista, Subtarefas, Recorrência e Data */}
+        {/* Metadados GTD: Lista, Recorrência e Data */}
         <TaskMetaBadges
-          listName={listName}
+          listName={effectiveListName}
           recurrenceLabel={recurrenceLabel}
           recurrenceMode={task.recurrenceMode}
           hasDescription={hasDescription}
-          subtasksTotal={subtasks.length}
-          subtasksDone={completedSubtasksCount}
           status={task.status}
           formattedDate={formattedDate}
           formattedCompletion={formattedCompletion}
           reminders={task.reminders}
           isOverdue={isOverdue}
+          shareBadge={shareBadge}
         />
       </div>
 
-      {/* Ação Rápida: Excluir Tarefa */}
-      <div className="flex items-center shrink-0 -mt-0.5">
-        <button
-          type="button"
-          aria-label="Excluir tarefa"
-          onClick={(e) => {
-            e.stopPropagation();
-            void NativeBridge.hapticLightImpact();
-            onDelete(task);
-          }}
-          className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
-        >
-          <Trash2 className="w-4 h-4" />
-        </button>
-      </div>
+      {/* Ação Rápida: Excluir Tarefa (apenas proprietário) */}
+      {canDelete && (
+        <div className="flex items-center shrink-0 -mt-0.5">
+          <button
+            type="button"
+            aria-label="Excluir tarefa"
+            onClick={(e) => {
+              e.stopPropagation();
+              void NativeBridge.hapticLightImpact();
+              onDelete(task);
+            }}
+            className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

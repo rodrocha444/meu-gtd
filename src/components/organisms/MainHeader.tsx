@@ -5,6 +5,7 @@ import {
   Menu,
   Pencil,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { NativeBridge } from '../../lib/native';
 import { CustomSegmentedControl } from '../ui/CustomControls';
@@ -24,6 +25,7 @@ interface MainHeaderProps {
   onClearCompleted: () => void;
   currentCustomProject?: UIList | null;
   onDeleteCustomProject?: () => void;
+  onShareCustomProject?: () => void;
   currentFolder?: UINoteFolder | null;
   onDeleteFolder?: () => void;
   onRenameFolder?: (folder: UINoteFolder) => void;
@@ -43,6 +45,7 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
   onClearCompleted,
   currentCustomProject,
   onDeleteCustomProject,
+  onShareCustomProject,
   currentFolder,
   onDeleteFolder,
   onRenameFolder,
@@ -50,7 +53,7 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
   onEmptyTrash,
 }) => {
   return (
-    <header className="px-4 pt-2.5 pb-2.5 pt-safe border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-md">
+    <header className="px-4 py-2.5 border-b border-zinc-800/80 bg-zinc-950">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {/* Botão para abrir o Menu Lateral no Mobile */}
@@ -71,10 +74,20 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
               {activeViewTitle}
             </h1>
             <p className="text-[11px] text-zinc-400 truncate hidden sm:block">
-              {activeView === 'trash'
+              {activeView === 'settings'
+                ? 'Gerencie sua conta, senha e sessão sincronizada'
+                : activeView === 'trash'
                 ? 'Itens na lixeira serão apagados permanentemente após 30 dias'
+                : activeView === 'shared'
+                ? 'Convites pendentes, listas e tarefas compartilhadas com você e por você'
                 : appMode === 'notes'
                 ? 'Anotações, rascunhos e diretrizes operacionais organizadas por pastas'
+                : currentCustomProject?.isSharedWithMe
+                ? `Compartilhada por ${currentCustomProject.ownerEmail ?? 'outro usuário'} • ${
+                    currentCustomProject.accessRole === 'viewer'
+                      ? 'Somente leitura'
+                      : 'Editor'
+                  }`
                 : activeView === 'projects'
                 ? 'Revisão Semanal GTD • Garanta que todo projeto tenha uma ação seguinte'
                 : activeView === 'completed'
@@ -90,7 +103,7 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
 
         <div className="flex items-center gap-2">
           {/* Botão Renomear Pasta */}
-          {appMode === 'notes' && currentFolder && onRenameFolder && (
+          {activeView !== 'settings' && appMode === 'notes' && currentFolder && onRenameFolder && (
             <button
               type="button"
               aria-label={`Renomear pasta ${currentFolder.name}`}
@@ -107,7 +120,7 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
           )}
 
           {/* Botão Excluir Pasta de Anotações */}
-          {appMode === 'notes' && currentFolder && onDeleteFolder && (
+          {activeView !== 'settings' && appMode === 'notes' && currentFolder && onDeleteFolder && (
             <button
               type="button"
               aria-label={`Excluir pasta ${currentFolder.name}`}
@@ -137,8 +150,38 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
             </button>
           )}
 
-          {/* Botão Excluir Projeto (quando estiver visualizando um projeto customizado) */}
-          {appMode === 'tasks' && currentCustomProject && onDeleteCustomProject && (
+          {/* Botão Compartilhar Projeto (quando estiver visualizando um projeto customizado) */}
+          {appMode === 'tasks' && currentCustomProject && onShareCustomProject && (
+            <button
+              type="button"
+              aria-label={`Compartilhar projeto ${currentCustomProject.name}`}
+              onClick={() => {
+                void NativeBridge.hapticLightImpact();
+                onShareCustomProject();
+              }}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border active:scale-95 transition-all ${
+                currentCustomProject.isSharedWithMe ||
+                (currentCustomProject.shareCount ?? 0) > 0
+                  ? 'text-cyan-300 bg-cyan-500/10 border-cyan-500/30 hover:bg-cyan-500/20'
+                  : 'text-zinc-300 hover:text-cyan-300 hover:bg-cyan-500/10 border-zinc-800 hover:border-cyan-500/25'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {currentCustomProject.isSharedWithMe
+                  ? 'Membros'
+                  : (currentCustomProject.shareCount ?? 0) > 0
+                  ? `Compartilhada (${currentCustomProject.shareCount})`
+                  : 'Compartilhar'}
+              </span>
+            </button>
+          )}
+
+          {/* Botão Excluir Projeto (apenas para projetos próprios) */}
+          {appMode === 'tasks' &&
+            currentCustomProject &&
+            !currentCustomProject.isSharedWithMe &&
+            onDeleteCustomProject && (
             <button
               type="button"
               aria-label={`Excluir projeto ${currentCustomProject.name}`}
@@ -171,8 +214,10 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
           {/* Alternador Customizado Lista vs Calendário (apenas no modo Tarefas) */}
           {appMode === 'tasks' &&
             activeView !== 'projects' &&
+            activeView !== 'shared' &&
             activeView !== 'completed' &&
-            activeView !== 'trash' && (
+            activeView !== 'trash' &&
+            activeView !== 'settings' && (
               <CustomSegmentedControl<'list' | 'calendar'>
               size="sm"
               value={viewLayout}

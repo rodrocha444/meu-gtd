@@ -1,6 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { RecurrenceMode, TaskPriority, TaskStatus } from '../db/schema';
+import type {
+  RecurrenceMode,
+  ShareAccessRole,
+  TaskPriority,
+  TaskStatus,
+} from '../db/schema';
 import type { TaskReminder } from '../types/task';
 import { NativeBridge } from '../lib/native';
 import {
@@ -23,11 +28,16 @@ export interface CalendarTaskItem {
   recurrenceMode: RecurrenceMode;
   reminders?: TaskReminder[];
   listId: string;
-  parentTaskId: string | null;
   sortOrder: number;
   createdAt: number;
   updatedAt: number;
   completedAt: number | null;
+  ownerId?: string;
+  ownerEmail?: string;
+  accessRole?: ShareAccessRole;
+  sharedVia?: 'list' | 'task';
+  sharedListName?: string;
+  shareCount?: number;
 }
 
 interface CalendarViewProps {
@@ -66,11 +76,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [selectedDay, setSelectedDay] = useState<Date>(today);
   const [cursorDate, setCursorDate] = useState<Date>(
     () => new Date(today.getFullYear(), today.getMonth(), 1)
-  );
-
-  const rootTasks = useMemo(
-    () => tasks.filter((t) => t.parentTaskId === null),
-    [tasks]
   );
 
   // Gera as células de dias do mês corrente
@@ -118,7 +123,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       const key = `${cell.date.getFullYear()}-${cell.date.getMonth()}-${cell.date.getDate()}`;
       const dayItems: Array<{ task: CalendarTaskItem; isProjected: boolean }> = [];
 
-      for (const t of rootTasks) {
+      for (const t of tasks) {
         const occ = getTaskOccurrenceOnDay(t, cell.date);
         if (occ.occurs) {
           dayItems.push({ task: t, isProjected: occ.isProjected });
@@ -142,7 +147,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     }
 
     return map;
-  }, [calendarCells, rootTasks]);
+  }, [calendarCells, tasks]);
 
   const selectedDayKey = `${selectedDay.getFullYear()}-${selectedDay.getMonth()}-${selectedDay.getDate()}`;
   const selectedDayOccurrences = useMemo(() => {
@@ -150,7 +155,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     if (fromMap) return fromMap;
 
     const list: Array<{ task: CalendarTaskItem; isProjected: boolean }> = [];
-    for (const t of rootTasks) {
+    for (const t of tasks) {
       const occ = getTaskOccurrenceOnDay(t, selectedDay);
       if (occ.occurs) {
         list.push({ task: t, isProjected: occ.isProjected });
@@ -169,7 +174,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       return a.task.sortOrder - b.task.sortOrder;
     });
     return list;
-  }, [occurrencesByDateKey, rootTasks, selectedDay, selectedDayKey]);
+  }, [occurrencesByDateKey, tasks, selectedDay, selectedDayKey]);
 
   const handleNavigate = (direction: -1 | 1) => {
     void NativeBridge.hapticLightImpact();

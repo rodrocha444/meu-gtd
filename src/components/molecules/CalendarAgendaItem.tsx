@@ -5,6 +5,7 @@ import { NativeBridge } from '../../lib/native';
 import { formatRecurrenceBadge } from '../../utils/recurrence';
 import { PriorityCheckbox } from '../atoms/PriorityCheckbox';
 import { ReminderBadge } from '../atoms/ReminderBadge';
+import { ShareBadge } from '../atoms/ShareBadge';
 import type { CalendarTaskItem } from '../CalendarView';
 
 interface CalendarAgendaItemProps {
@@ -27,7 +28,15 @@ export const CalendarAgendaItem: React.FC<CalendarAgendaItemProps> = ({
   onDelete,
 }) => {
   const isDone = task.status === 'completed';
+  const isViewerOnly = task.accessRole === 'viewer';
+  const canDelete = !task.accessRole || task.accessRole === 'owner';
   const recLabel = formatRecurrenceBadge(task.recurrenceRule, task.recurrenceMode, true);
+  const resolvedListName =
+    task.sharedVia === 'task'
+      ? task.ownerEmail
+        ? `De ${task.ownerEmail}`
+        : 'Compartilhada'
+      : listName;
 
   return (
     <div
@@ -43,6 +52,7 @@ export const CalendarAgendaItem: React.FC<CalendarAgendaItemProps> = ({
         <PriorityCheckbox
           status={task.status}
           priority={task.priority}
+          disabled={isViewerOnly}
           onToggle={() =>
             onToggleStatus(task, task.status === 'completed' ? 'pending' : 'completed')
           }
@@ -68,8 +78,22 @@ export const CalendarAgendaItem: React.FC<CalendarAgendaItemProps> = ({
 
         <div className="flex flex-wrap items-center gap-1.5 mt-1">
           <span className="text-[10px] text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800">
-            {listName}
+            {resolvedListName}
           </span>
+
+          {(task.sharedVia || (task.shareCount ?? 0) > 0) && (
+            <ShareBadge
+              size="xs"
+              variant={isViewerOnly ? 'readonly' : 'shared'}
+              label={
+                isViewerOnly
+                  ? 'Leitura'
+                  : task.sharedVia
+                  ? 'Compartilhada'
+                  : `Compartilhada (${task.shareCount})`
+              }
+            />
+          )}
 
           {recLabel && (
             <span
@@ -102,7 +126,7 @@ export const CalendarAgendaItem: React.FC<CalendarAgendaItemProps> = ({
         </div>
       </div>
 
-      {onDelete && (
+      {onDelete && canDelete && (
         <div className="flex items-center shrink-0 -mt-0.5">
           <button
             type="button"

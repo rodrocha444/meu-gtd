@@ -8,6 +8,7 @@ interface PriorityCheckboxProps {
   priority: TaskPriority;
   onToggle: () => void;
   size?: 'sm' | 'md';
+  disabled?: boolean;
 }
 
 export const PriorityCheckbox: React.FC<PriorityCheckboxProps> = ({
@@ -15,6 +16,7 @@ export const PriorityCheckbox: React.FC<PriorityCheckboxProps> = ({
   priority,
   onToggle,
   size = 'md',
+  disabled = false,
 }) => {
   const pMeta = getPriorityMeta(priority);
   const sizeClass = size === 'sm' ? 'w-4 h-4' : 'w-5 h-5';
@@ -23,12 +25,20 @@ export const PriorityCheckbox: React.FC<PriorityCheckboxProps> = ({
   return (
     <button
       type="button"
-      aria-label="Alternar conclusão da tarefa"
+      disabled={disabled}
+      aria-label={
+        disabled
+          ? 'Tarefa somente leitura'
+          : 'Alternar conclusão da tarefa'
+      }
       onClick={(e) => {
         e.stopPropagation();
+        if (disabled) return;
         onToggle();
       }}
       className={`${sizeClass} rounded-md border-2 flex items-center justify-center shrink-0 transition-all ${
+        disabled ? 'opacity-50 cursor-not-allowed' : ''
+      } ${
         status === 'completed' ? pMeta.checkboxBgActive : pMeta.checkboxBorder
       }`}
     >

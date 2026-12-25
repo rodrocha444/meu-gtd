@@ -7,7 +7,6 @@ import type { UIList, UITask } from '../../types/task';
 
 export interface CompletedTasksSectionProps {
   completedTasks: UITask[];
-  allTasks: UITask[];
   listMap: Record<string, UIList>;
   selectedTaskId: string | null;
   defaultExpanded?: boolean;
@@ -22,7 +21,6 @@ export interface CompletedTasksSectionProps {
  */
 export const CompletedTasksSection: React.FC<CompletedTasksSectionProps> = ({
   completedTasks,
-  allTasks,
   listMap,
   selectedTaskId,
   defaultExpanded = false,
@@ -57,13 +55,11 @@ export const CompletedTasksSection: React.FC<CompletedTasksSectionProps> = ({
       {isExpanded && (
         <div className="mt-2 space-y-1">
           {completedTasks.map((task) => {
-            const subtasks = allTasks.filter((s) => s.parentTaskId === task.id);
             const listName = listMap[task.listId]?.name ?? 'Inbox';
             return (
               <TaskRow
                 key={task.id}
                 task={task}
-                subtasks={subtasks}
                 listName={listName}
                 isSelected={selectedTaskId === task.id}
                 onSelect={onSelectTask}

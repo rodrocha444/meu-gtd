@@ -61,28 +61,9 @@ export const TrashView: React.FC<TrashViewProps> = ({
     return map;
   }, [folders]);
 
-  // Filtra apenas itens da raiz (subtarefas são tratadas junto com suas tarefas pai)
-  const rootTasks = useMemo(
-    () => tasks.filter((t) => t.parentTaskId === null),
-    [tasks]
-  );
-
-  // Subtarefas por id da tarefa pai
-  const subtasksMap = useMemo(() => {
-    const map = new Map<string, UITask[]>();
-    for (const t of tasks) {
-      if (t.parentTaskId) {
-        const arr = map.get(t.parentTaskId) ?? [];
-        arr.push(t);
-        map.set(t.parentTaskId, arr);
-      }
-    }
-    return map;
-  }, [tasks]);
-
   const filteredTasks = useMemo(() => {
     if (activeTab === 'notes') return [];
-    return rootTasks
+    return tasks
       .filter((t) => {
         if (!searchQuery.trim()) return true;
         const q = searchQuery.toLowerCase().trim();
@@ -92,7 +73,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
         );
       })
       .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
-  }, [rootTasks, activeTab, searchQuery]);
+  }, [tasks, activeTab, searchQuery]);
 
   const filteredNotes = useMemo(() => {
     if (activeTab === 'tasks') return [];
@@ -108,7 +89,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
       .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
   }, [notes, activeTab, searchQuery]);
 
-  const totalItemsCount = rootTasks.length + notes.length;
+  const totalItemsCount = tasks.length + notes.length;
   const hasVisibleItems = filteredTasks.length > 0 || filteredNotes.length > 0;
 
   return (
@@ -137,7 +118,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
             },
             {
               value: 'tasks',
-              label: `Tarefas (${rootTasks.length})`,
+              label: `Tarefas (${tasks.length})`,
               icon: <CheckSquare className="w-3.5 h-3.5" />,
             },
             {
@@ -202,7 +183,6 @@ export const TrashView: React.FC<TrashViewProps> = ({
 
               {filteredTasks.map((task) => {
                 const list = listMap.get(task.listId);
-                const subtasks = subtasksMap.get(task.id) || [];
                 const remainingDays = getTrashRemainingDays(task.deletedAt);
                 const priorityMeta = PRIORITY_META[task.priority];
 
@@ -249,7 +229,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
                           </p>
                         )}
 
-                        {/* Metadados: Lista de Origem, Subtarefas e Data da Exclusão */}
+                        {/* Metadados: Lista de Origem e Data da Exclusão */}
                         <div className="flex items-center gap-2 flex-wrap text-[11px] text-zinc-500">
                           {list && (
                             <span className="flex items-center gap-1 font-medium text-zinc-400">
@@ -258,12 +238,6 @@ export const TrashView: React.FC<TrashViewProps> = ({
                                 style={{ backgroundColor: list.color }}
                               />
                               {list.name}
-                            </span>
-                          )}
-
-                          {subtasks.length > 0 && (
-                            <span className="text-zinc-500">
-                              • {subtasks.length} subtarefa(s)
                             </span>
                           )}
 

@@ -1,12 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Eye,
+  KeyRound,
+  MailOpen,
   RefreshCw,
   Trash2,
   X,
 } from 'lucide-react';
-import type { TaskStatus } from '../db/schema';
+import type { ShareTargetType, TaskStatus } from '../db/schema';
 import {
   getDefaultSystemLists,
   purgeExpiredTrashInDb,
@@ -16,11 +19,14 @@ import { performFullSync } from '../db/syncManager';
 import {
   enqueueMutation,
   getPendingCount,
+  setActiveSyncUserId,
   applyPendingMutationsToTasks,
   applyPendingMutationsToLists,
   applyPendingMutationsToNotes,
   applyPendingMutationsToNoteFolders,
 } from '../db/syncQueue';
+import type { AuthUser } from '../lib/auth';
+import { respondToShareInvitation } from '../lib/sharing';
 import { NativeBridge } from '../lib/native';
 import { NotificationService } from '../lib/notifications';
 import { parseQuickCaptureInput } from '../utils/nlpParser';
@@ -31,7 +37,6 @@ import {
   compareTasksByPriorityThenDay,
   compareCompletedTasks,
 } from '../utils/taskSorter';
-import { getDefaultNoteFolders, getDefaultNotes } from '../utils/notesDefaults';
 import { isDescendantFolder } from '../utils/folderUtils';
 import { CalendarView } from './CalendarView';
 import type { CustomSelectOption } from './ui/CustomControls';
@@ -51,25 +56,58 @@ import { ProjectsHub } from './organisms/ProjectsHub';
 import { NotesView } from './organisms/NotesView';
 import { NoteEditorSheet } from './organisms/NoteEditorSheet';
 import { TrashView } from './organisms/TrashView';
+import { SettingsView } from './organisms/SettingsView';
 import { QuickCaptureBar } from './organisms/QuickCaptureBar';
 import { TaskDetailSheet } from './organisms/TaskDetailSheet';
+import { SharedView } from './organisms/SharedView';
+import { ShareModal } from './organisms/ShareModal';
 import { isExpiredTrash } from '../utils/trash';
 import type { ProjectStat } from './molecules/ProjectCard';
-import type { UIList, UITask, SmartViewId } from '../types/task';
+import type {
+  ShareInvitation,
+  UIList,
+  UITask,
+  SmartViewId,
+} from '../types/task';
 import type { UINote, UINoteFolder } from '../types/note';
 
 export type { UIList, UITask, SmartViewId };
 
-const CACHE_KEYS = {
-  LISTS: 'meu_gtd_cached_lists',
-  TASKS: 'meu_gtd_cached_tasks',
-  NOTE_FOLDERS: 'meu_gtd_cached_note_folders',
-  NOTES: 'meu_gtd_cached_notes',
-};
+let activeCacheUserId = '';
+
+function getCacheKeys() {
+  const prefix = activeCacheUserId ? `meu_gtd_${activeCacheUserId}` : 'meu_gtd';
+  return {
+    LISTS: `${prefix}_cached_lists`,
+    TASKS: `${prefix}_cached_tasks`,
+    NOTE_FOLDERS: `${prefix}_cached_note_folders`,
+    NOTES: `${prefix}_cached_notes`,
+    INVITATIONS: `${prefix}_cached_invitations`,
+  };
+}
+
+function loadCachedInvitations(): ShareInvitation[] {
+  try {
+    const raw = localStorage.getItem(getCacheKeys().INVITATIONS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ShareInvitation[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveInvitationsCache(invitations: ShareInvitation[]) {
+  try {
+    localStorage.setItem(getCacheKeys().INVITATIONS, JSON.stringify(invitations));
+  } catch {
+    // ignore
+  }
+}
 
 function loadCachedLists(): UIList[] {
   try {
-    const raw = localStorage.getItem(CACHE_KEYS.LISTS);
+    const raw = localStorage.getItem(getCacheKeys().LISTS);
     const parsed = raw ? JSON.parse(raw) : [];
     const filteredParsed = Array.isArray(parsed)
       ? parsed.filter((l: UIList) => l.id !== 'waiting_for')
@@ -86,7 +124,7 @@ function loadCachedLists(): UIList[] {
 
 function loadCachedTasks(): UITask[] {
   try {
-    const raw = localStorage.getItem(CACHE_KEYS.TASKS);
+    const raw = localStorage.getItem(getCacheKeys().TASKS);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     const base: UITask[] =
@@ -104,39 +142,36 @@ function loadCachedTasks(): UITask[] {
 
 function loadCachedNoteFolders(): UINoteFolder[] {
   try {
-    const raw = localStorage.getItem(CACHE_KEYS.NOTE_FOLDERS);
+    const raw = localStorage.getItem(getCacheKeys().NOTE_FOLDERS);
     const parsed = raw ? JSON.parse(raw) : [];
     const base: UINoteFolder[] =
-      Array.isArray(parsed) && parsed.length > 0
-        ? parsed
-        : getDefaultNoteFolders();
+      Array.isArray(parsed) && parsed.length > 0 ? parsed : [];
     return applyPendingMutationsToNoteFolders(base);
   } catch {
-    return getDefaultNoteFolders();
+    return [];
   }
 }
 
 function loadCachedNotes(): UINote[] {
   try {
-    const raw = localStorage.getItem(CACHE_KEYS.NOTES);
-    if (!raw) return getDefaultNotes();
+    const raw = localStorage.getItem(getCacheKeys().NOTES);
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
     const base: UINote[] =
-      Array.isArray(parsed) && parsed.length > 0
-        ? parsed
-        : getDefaultNotes();
+      Array.isArray(parsed) && parsed.length > 0 ? parsed : [];
     const applied = applyPendingMutationsToNotes(base);
     return applied.filter((n) => !isExpiredTrash(n.deletedAt));
   } catch {
-    return getDefaultNotes();
+    return [];
   }
 }
 
 function saveCache(lists: UIList[], tasks: UITask[]) {
   try {
+    const keys = getCacheKeys();
     const cleanTasks = tasks.filter((t) => !isExpiredTrash(t.deletedAt));
-    localStorage.setItem(CACHE_KEYS.LISTS, JSON.stringify(lists));
-    localStorage.setItem(CACHE_KEYS.TASKS, JSON.stringify(cleanTasks));
+    localStorage.setItem(keys.LISTS, JSON.stringify(lists));
+    localStorage.setItem(keys.TASKS, JSON.stringify(cleanTasks));
   } catch {
     // Modo anônimo ou limite de quota atingido
   }
@@ -144,9 +179,10 @@ function saveCache(lists: UIList[], tasks: UITask[]) {
 
 function saveNotesCache(folders: UINoteFolder[], notes: UINote[]) {
   try {
+    const keys = getCacheKeys();
     const cleanNotes = notes.filter((n) => !isExpiredTrash(n.deletedAt));
-    localStorage.setItem(CACHE_KEYS.NOTE_FOLDERS, JSON.stringify(folders));
-    localStorage.setItem(CACHE_KEYS.NOTES, JSON.stringify(cleanNotes));
+    localStorage.setItem(keys.NOTE_FOLDERS, JSON.stringify(folders));
+    localStorage.setItem(keys.NOTES, JSON.stringify(cleanNotes));
   } catch {
     // Modo anônimo ou limite de quota atingido
   }
@@ -156,17 +192,31 @@ function hasPendingInboxTasks(taskList: UITask[]): boolean {
   return taskList.some(
     (t) =>
       !t.deletedAt &&
-      !t.parentTaskId &&
+      !t.sharedVia &&
       t.status === 'pending' &&
       t.listId === 'inbox'
   );
+}
+
+export interface TaskManagerAppProps {
+  user: AuthUser;
+  onUserUpdated: (user: AuthUser) => void;
+  onLogout: () => Promise<void> | void;
 }
 
 /**
  * Componente Principal da Aplicação (TickTick Core + Método GTD + Calendário & Repetições)
  * Orquestrador estruturado segundo Atomic Design com arquitetura Offline-First (Local-First)
  */
-export const TaskManagerApp: React.FC = () => {
+export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
+  user,
+  onUserUpdated,
+  onLogout,
+}) => {
+  // Garante isolamento do cache local e da fila de sincronização para a conta autenticada
+  activeCacheUserId = user.id;
+  setActiveSyncUserId(user.id);
+
   const [lists, setLists] = useState<UIList[]>(() => {
     const cached = loadCachedLists();
     if (cached.length > 0) return cached;
@@ -175,7 +225,7 @@ export const TaskManagerApp: React.FC = () => {
   const [tasks, setTasks] = useState<UITask[]>(() => loadCachedTasks());
   const [pendingCount, setPendingCount] = useState<number>(() => getPendingCount());
   const [isLoading, setIsLoading] = useState<boolean>(() => {
-    const raw = localStorage.getItem(CACHE_KEYS.LISTS);
+    const raw = localStorage.getItem(getCacheKeys().LISTS);
     return !raw;
   });
   const hasUserSelectedViewRef = useRef(false);
@@ -198,6 +248,18 @@ export const TaskManagerApp: React.FC = () => {
   };
 
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
+  const headerBarRef = useRef<HTMLDivElement>(null);
+  const [headerHeight, setHeaderHeight] = useState<number>(0);
+
+  useLayoutEffect(() => {
+    const el = headerBarRef.current;
+    if (!el) return;
+    const update = () => setHeaderHeight(el.getBoundingClientRect().height);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [quickInput, setQuickInput] = useState<string>('');
   const [syncState, setSyncState] = useState<'synced' | 'syncing' | 'offline'>(() => {
@@ -245,6 +307,20 @@ export const TaskManagerApp: React.FC = () => {
   const [isClearCompletedModalOpen, setIsClearCompletedModalOpen] = useState<boolean>(false);
   const [isEmptyTrashModalOpen, setIsEmptyTrashModalOpen] = useState<boolean>(false);
 
+  // Estado de Compartilhamento (Listas, Tarefas e Convites Pendentes)
+  const [pendingInvitations, setPendingInvitations] = useState<ShareInvitation[]>(() =>
+    loadCachedInvitations()
+  );
+  const [respondingInviteId, setRespondingInviteId] = useState<string | null>(null);
+  const [shareTarget, setShareTarget] = useState<{
+    type: ShareTargetType;
+    id: string;
+    title: string;
+    color?: string;
+    ownerId?: string;
+  } | null>(null);
+  const lastAutoSyncAtRef = useRef<number>(Date.now());
+
   const handleToggleProjectsCollapsed = () => {
     setIsProjectsCollapsed((prev) => {
       const next = !prev;
@@ -265,7 +341,17 @@ export const TaskManagerApp: React.FC = () => {
   // Helper unificado para contagem de tarefas pendentes ou concluídas por view
   const getTaskCountForView = (viewId: string): number => {
     if (viewId === 'trash') {
-      return tasks.filter((t) => Boolean(t.deletedAt) && t.parentTaskId === null).length;
+      return tasks.filter((t) => Boolean(t.deletedAt)).length;
+    }
+
+    if (viewId === 'shared') {
+      const pendingSharedTasksCount = tasks.filter(
+        (t) =>
+          !t.deletedAt &&
+          t.status === 'pending' &&
+          t.sharedVia === 'task'
+      ).length;
+      return pendingInvitations.length + pendingSharedTasksCount;
     }
 
     const endOfToday = new Date();
@@ -280,18 +366,24 @@ export const TaskManagerApp: React.FC = () => {
     return tasks.filter(
       (t) =>
         !t.deletedAt &&
-        t.parentTaskId === null &&
         (viewId === 'completed'
           ? t.status === 'completed'
           : t.status === 'pending' &&
             (viewId === 'today'
-              ? t.listId !== 'inbox' && t.dueDate !== null && t.dueDate <= endOfTodayTime
+              ? (t.sharedVia ? true : t.listId !== 'inbox') &&
+                t.dueDate !== null &&
+                t.dueDate <= endOfTodayTime
               : viewId === 'next_days' || viewId === 'next_7_days'
-              ? t.listId !== 'inbox' && t.dueDate !== null && t.dueDate > endOfTodayTime
+              ? (t.sharedVia ? true : t.listId !== 'inbox') &&
+                t.dueDate !== null &&
+                t.dueDate > endOfTodayTime
               : viewId === 'next_actions'
-              ? t.listId === 'next_actions' &&
+              ? !t.sharedVia &&
+                t.listId === 'next_actions' &&
                 (t.dueDate === null || t.dueDate <= tenDaysTime)
-              : t.listId === viewId))
+              : viewId === 'inbox' || viewId === 'someday'
+              ? !t.sharedVia && t.listId === viewId
+              : t.sharedVia !== 'task' && t.listId === viewId))
     ).length;
   };
 
@@ -330,7 +422,7 @@ export const TaskManagerApp: React.FC = () => {
   };
 
   // Executa sincronização bidirecional em segundo plano (Push Outbox + Pull Remoto com reconciliação LWW)
-  const triggerSync = async (isManual = false) => {
+  const triggerSync = async (isManual = false, silent = false) => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setSyncState('offline');
       if (isManual) {
@@ -339,7 +431,10 @@ export const TaskManagerApp: React.FC = () => {
       return;
     }
 
-    setSyncState('syncing');
+    lastAutoSyncAtRef.current = Date.now();
+    if (!silent) {
+      setSyncState('syncing');
+    }
     try {
       const result = await performFullSync(
         listsRef.current,
@@ -374,18 +469,24 @@ export const TaskManagerApp: React.FC = () => {
           setNotes(result.notes);
           saveNotesCache(result.noteFolders, result.notes);
         }
+        if (result.pendingInvitations !== undefined) {
+          setPendingInvitations(result.pendingInvitations);
+          saveInvitationsCache(result.pendingInvitations);
+        }
         setSyncState('synced');
         if (isManual) {
           void NativeBridge.hapticSwipeAction();
         }
       }
     } catch (err: unknown) {
-      console.warn('Erro ao sincronizar com Turso Cloud:', err);
+      console.warn('Erro ao sincronizar com Cloudflare D1:', err);
       setSyncState('offline');
-      reportDbError({
-        operation: 'Sincronização',
-        error: err,
-      });
+      if (!silent) {
+        reportDbError({
+          operation: 'Sincronização',
+          error: err,
+        });
+      }
     } finally {
       setIsLoading(false);
     }
@@ -441,6 +542,53 @@ export const TaskManagerApp: React.FC = () => {
     };
   }, []);
 
+  // Sincronização automática leve para colaboração (ao retomar foco/aba e polling a cada 30s)
+  useEffect(() => {
+    const AUTO_SYNC_THROTTLE_MS = 10_000;
+    const POLL_INTERVAL_MS = 30_000;
+
+    const syncIfVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return;
+      }
+      if (Date.now() - lastAutoSyncAtRef.current < AUTO_SYNC_THROTTLE_MS) {
+        return;
+      }
+      void triggerSync(false, true);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncIfVisible();
+      }
+    };
+
+    const handleFocus = () => {
+      syncIfVisible();
+    };
+
+    const intervalId = window.setInterval(() => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        void triggerSync(false, true);
+      }
+    }, POLL_INTERVAL_MS);
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, []);
+
   // Inicializa listeners nativos do Capacitor (Teclado + StatusBar Dark)
   useEffect(() => {
     void NativeBridge.syncStatusBarTheme('dark');
@@ -490,15 +638,17 @@ export const TaskManagerApp: React.FC = () => {
     isEmptyTrashModalOpen,
   ]);
 
-  // Opções customizadas para o CustomSelect de Listas
+  // Opções customizadas para o CustomSelect de Listas (apenas listas do próprio usuário)
   const listSelectOptions = useMemo<CustomSelectOption<string>[]>(
     () =>
-      lists.map((l) => ({
-        value: l.id,
-        label: l.name,
-        dotColor: l.color,
-        description: l.isGtdSystem ? 'Lista do sistema GTD' : 'Projeto customizado',
-      })),
+      lists
+        .filter((l) => !l.isSharedWithMe)
+        .map((l) => ({
+          value: l.id,
+          label: l.name,
+          dotColor: l.color,
+          description: l.isGtdSystem ? 'Lista do sistema GTD' : 'Projeto customizado',
+        })),
     [lists]
   );
 
@@ -510,7 +660,41 @@ export const TaskManagerApp: React.FC = () => {
   const trashNotesCount = useMemo(() => trashNotes.length, [trashNotes]);
   const totalNotesCount = useMemo(() => activeNotes.length, [activeNotes]);
 
-  // Filtra tarefas principais (sem parentTaskId) de acordo com a Smart List GTD ativa
+  // Listas e tarefas compartilhadas para a Smart View "Compartilhadas"
+  const sharedWithMeLists = useMemo(
+    () => lists.filter((l) => !l.isGtdSystem && Boolean(l.isSharedWithMe)),
+    [lists]
+  );
+
+  const sharedByMeLists = useMemo(
+    () =>
+      lists.filter(
+        (l) => !l.isGtdSystem && !l.isSharedWithMe && (l.shareCount ?? 0) > 0
+      ),
+    [lists]
+  );
+
+  const sharedWithMeTasks = useMemo(
+    () =>
+      activeTasks
+        .filter((t) => t.sharedVia === 'task')
+        .sort(compareTasksByDayThenPriority),
+    [activeTasks]
+  );
+
+  const sharedByMeTasks = useMemo(
+    () =>
+      activeTasks
+        .filter(
+          (t) =>
+            !t.sharedVia &&
+            (t.shareCount ?? 0) > 0
+        )
+        .sort(compareTasksByDayThenPriority),
+    [activeTasks]
+  );
+
+  // Filtra tarefas de acordo com a Smart List GTD ativa
   const filteredRootTasks = useMemo(() => {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
@@ -518,12 +702,12 @@ export const TaskManagerApp: React.FC = () => {
     endOfToday.setHours(23, 59, 59, 999);
 
     return tasks
-      .filter((t) => t.parentTaskId === null && !t.deletedAt)
+      .filter((t) => !t.deletedAt)
       .filter((t) => {
         if (activeView === 'calendar') {
           return true;
         }
-        if (activeView === 'projects') {
+        if (activeView === 'projects' || activeView === 'shared') {
           return false;
         }
         if (activeView === 'completed') {
@@ -531,7 +715,7 @@ export const TaskManagerApp: React.FC = () => {
         }
         if (activeView === 'today') {
           return (
-            t.listId !== 'inbox' &&
+            (t.sharedVia ? true : t.listId !== 'inbox') &&
             ((t.dueDate !== null &&
               t.dueDate <= endOfToday.getTime() &&
               t.status === 'pending') ||
@@ -543,13 +727,20 @@ export const TaskManagerApp: React.FC = () => {
         }
         if (activeView === 'next_days' || activeView === 'next_7_days') {
           return (
-            t.listId !== 'inbox' &&
+            (t.sharedVia ? true : t.listId !== 'inbox') &&
             t.dueDate !== null &&
             t.dueDate > endOfToday.getTime() &&
             t.status === 'pending'
           );
         }
-        return t.listId === activeView;
+        if (
+          activeView === 'inbox' ||
+          activeView === 'next_actions' ||
+          activeView === 'someday'
+        ) {
+          return !t.sharedVia && t.listId === activeView;
+        }
+        return t.sharedVia !== 'task' && t.listId === activeView;
       })
       .sort((a, b) => {
         if (activeView === 'completed') {
@@ -602,7 +793,10 @@ export const TaskManagerApp: React.FC = () => {
     const customProjects = lists.filter((l) => !l.isGtdSystem);
     return customProjects.map((p) => {
       const projTasks = tasks.filter(
-        (t) => !t.deletedAt && t.listId === p.id && t.parentTaskId === null
+        (t) =>
+          !t.deletedAt &&
+          t.sharedVia !== 'task' &&
+          t.listId === p.id
       );
       const completedTasks = projTasks.filter(
         (t) => t.status === 'completed'
@@ -615,7 +809,7 @@ export const TaskManagerApp: React.FC = () => {
         typeof p.createdAt === 'number' && p.createdAt > 0
           ? p.createdAt
           : p.id.startsWith('proj-')
-          ? Number(p.id.replace('proj-', '')) || Date.now()
+          ? Number(p.id.replace('proj-', '').split('-')[0]) || Date.now()
           : Date.now();
       return {
         id: p.id,
@@ -625,9 +819,44 @@ export const TaskManagerApp: React.FC = () => {
         completedTasks,
         pendingTasks,
         createdAt,
+        ownerId: p.ownerId,
+        ownerEmail: p.ownerEmail,
+        accessRole: p.accessRole,
+        isSharedWithMe: p.isSharedWithMe,
+        shareCount: p.shareCount,
       };
     });
   }, [lists, tasks]);
+
+  // Responder a convite de compartilhamento (Aceitar / Recusar)
+  const handleRespondInvitation = async (
+    invitation: ShareInvitation,
+    action: 'accept' | 'decline'
+  ) => {
+    setRespondingInviteId(invitation.id);
+    try {
+      await respondToShareInvitation(invitation.id, invitation.targetType, action);
+      const nextInvitations = pendingInvitations.filter(
+        (inv) => inv.id !== invitation.id
+      );
+      setPendingInvitations(nextInvitations);
+      saveInvitationsCache(nextInvitations);
+      setRecurrenceBanner(
+        action === 'accept'
+          ? `Convite aceito: "${invitation.title}" já está disponível.`
+          : `Convite recusado: "${invitation.title}".`
+      );
+      await triggerSync(false);
+    } catch (err: unknown) {
+      reportDbError({
+        operation: 'Responder Convite',
+        error: err,
+        customTitle: 'Erro ao responder convite',
+      });
+    } finally {
+      setRespondingInviteId(null);
+    }
+  };
 
   // Criar Novo Projeto GTD
   const handleCreateProject = (name: string, color: string) => {
@@ -636,13 +865,18 @@ export const TaskManagerApp: React.FC = () => {
 
     const now = Date.now();
     const newProj: UIList = {
-      id: `proj-${now}`,
+      id: `proj-${now}-${Math.random().toString(36).slice(2, 6)}`,
       name: cleanName,
       color: color,
       icon: 'folder',
       isGtdSystem: false,
       sortOrder: lists.length + 1,
       createdAt: now,
+      ownerId: user.id,
+      ownerEmail: user.email,
+      accessRole: 'owner',
+      isSharedWithMe: false,
+      shareCount: 0,
     };
 
     setLists((prev) => [...prev, newProj]);
@@ -654,16 +888,14 @@ export const TaskManagerApp: React.FC = () => {
     void triggerSync();
   };
 
-  // Excluir Projeto GTD (remoção permanente do projeto e de suas ações vinculadas)
+  // Excluir Projeto GTD (remoção permanente do projeto e de suas ações vinculadas — somente proprietário)
   const handleConfirmDeleteProject = () => {
-    if (!projectToDelete || projectToDelete.isGtdSystem) return;
+    if (!projectToDelete || projectToDelete.isGtdSystem || projectToDelete.isSharedWithMe) return;
     const targetId = projectToDelete.id;
 
     void NativeBridge.hapticLightImpact();
-    // Exclui todas as tarefas e subtarefas pertencentes a este projeto
-    const updatedTasks = tasks.filter(
-      (t) => t.listId !== targetId && t.parentTaskId !== targetId
-    );
+    // Exclui todas as tarefas pertencentes a este projeto
+    const updatedTasks = tasks.filter((t) => t.listId !== targetId);
     const updatedLists = lists.filter((l) => l.id !== targetId);
 
     // Atualiza refs e cache imediatamente para que a sincronização assíncrona não ressuscite os dados
@@ -1000,9 +1232,13 @@ export const TaskManagerApp: React.FC = () => {
     void triggerSync();
   };
 
-  // Excluir Tarefa GTD (Mover para a Lixeira se ativa; Exclusão permanente se já estiver na lixeira)
+  // Excluir Tarefa GTD (Mover para a Lixeira se ativa; Exclusão permanente se já estiver na lixeira — apenas proprietário)
   const handleConfirmDeleteTask = () => {
     if (!taskToDelete) return;
+    if (taskToDelete.accessRole && taskToDelete.accessRole !== 'owner') {
+      setTaskToDelete(null);
+      return;
+    }
     const targetId = taskToDelete.id;
     const now = Date.now();
 
@@ -1010,7 +1246,7 @@ export const TaskManagerApp: React.FC = () => {
 
     if (taskToDelete.deletedAt) {
       // Exclusão definitiva permanente
-      const updatedTasks = tasks.filter((t) => t.id !== targetId && t.parentTaskId !== targetId);
+      const updatedTasks = tasks.filter((t) => t.id !== targetId);
       tasksRef.current = updatedTasks;
       setTasks(updatedTasks);
       saveCache(listsRef.current, updatedTasks);
@@ -1025,9 +1261,9 @@ export const TaskManagerApp: React.FC = () => {
       return;
     }
 
-    // Mover para a Lixeira (tarefa e suas subtarefas)
+    // Mover para a Lixeira
     const updatedTasks = tasks.map((t) => {
-      if (t.id === targetId || t.parentTaskId === targetId) {
+      if (t.id === targetId) {
         return { ...t, deletedAt: now, updatedAt: now };
       }
       return t;
@@ -1059,15 +1295,6 @@ export const TaskManagerApp: React.FC = () => {
       updates: { deletedAt: now },
       updatedAt: now,
     });
-    const subtasks = tasks.filter((t) => t.parentTaskId === targetId);
-    for (const sub of subtasks) {
-      enqueueMutation({
-        type: 'UPDATE_TASK',
-        taskId: sub.id,
-        updates: { deletedAt: now },
-        updatedAt: now,
-      });
-    }
 
     setRecurrenceBanner('Tarefa enviada para a Lixeira (apagada após 30 dias)');
     void triggerSync();
@@ -1081,24 +1308,11 @@ export const TaskManagerApp: React.FC = () => {
     const listExists = lists.some((l) => l.id === task.listId);
     const targetListId = listExists ? task.listId : 'inbox';
 
-    const parentExists = task.parentTaskId
-      ? tasks.some((t) => t.id === task.parentTaskId && !t.deletedAt)
-      : false;
-    const targetParentId = parentExists ? task.parentTaskId : null;
-
     const updatedTasks = tasks.map((t) => {
       if (t.id === task.id) {
         return {
           ...t,
           listId: targetListId,
-          parentTaskId: targetParentId,
-          deletedAt: null,
-          updatedAt: now,
-        };
-      }
-      if (t.parentTaskId === task.id) {
-        return {
-          ...t,
           deletedAt: null,
           updatedAt: now,
         };
@@ -1115,21 +1329,10 @@ export const TaskManagerApp: React.FC = () => {
       taskId: task.id,
       updates: {
         listId: targetListId,
-        parentTaskId: targetParentId,
         deletedAt: null,
       },
       updatedAt: now,
     });
-
-    const subtasks = tasks.filter((t) => t.parentTaskId === task.id);
-    for (const sub of subtasks) {
-      enqueueMutation({
-        type: 'UPDATE_TASK',
-        taskId: sub.id,
-        updates: { deletedAt: null },
-        updatedAt: now,
-      });
-    }
 
     if (task.dueDate && task.dueDate > now) {
       void NotificationService.scheduleTaskReminders({
@@ -1142,11 +1345,16 @@ export const TaskManagerApp: React.FC = () => {
     void triggerSync();
   };
 
-  // Limpar todas as tarefas concluídas do sistema (Mover para a Lixeira)
+  // Limpar todas as tarefas concluídas próprias do sistema (Mover para a Lixeira)
   const handleConfirmClearCompleted = () => {
     void NativeBridge.hapticLightImpact();
     const now = Date.now();
-    const completedTasksList = tasks.filter((t) => t.status === 'completed' && !t.deletedAt);
+    const completedTasksList = tasks.filter(
+      (t) =>
+        t.status === 'completed' &&
+        !t.deletedAt &&
+        (!t.accessRole || t.accessRole === 'owner')
+    );
     const completedIds = new Set(completedTasksList.map((t) => t.id));
 
     const updatedTasks = tasks.map((t) => {
@@ -1210,21 +1418,8 @@ export const TaskManagerApp: React.FC = () => {
     void triggerSync();
   };
 
-  // Excluir Subtarefa individualmente
-  const handleDeleteSubtask = (subtaskId: string) => {
-    void NativeBridge.hapticLightImpact();
-    setTasks((prev) => prev.filter((t) => t.id !== subtaskId));
-    enqueueMutation({ type: 'DELETE_TASK', taskId: subtaskId });
-    void triggerSync();
-  };
-
   const selectedTask = useMemo(
     () => tasks.find((t) => t.id === selectedTaskId) ?? null,
-    [tasks, selectedTaskId]
-  );
-
-  const selectedTaskSubtasks = useMemo(
-    () => (selectedTaskId ? tasks.filter((s) => s.parentTaskId === selectedTaskId) : []),
     [tasks, selectedTaskId]
   );
 
@@ -1246,25 +1441,35 @@ export const TaskManagerApp: React.FC = () => {
     const finalTitle = parsed.cleanTitle || quickInput.trim();
     if (!finalTitle) return;
 
-    let resolvedListId = currentCustomProject ? currentCustomProject.id : 'inbox';
+    const canCaptureInCurrentProject =
+      Boolean(currentCustomProject) &&
+      currentCustomProject?.accessRole !== 'viewer';
+
+    let resolvedListId = canCaptureInCurrentProject && currentCustomProject
+      ? currentCustomProject.id
+      : 'inbox';
 
     if (parsed.targetListQuery) {
       const matchedList = lists.find(
         (l) =>
-          l.id.toLowerCase() === parsed.targetListQuery ||
-          l.name.toLowerCase().includes(parsed.targetListQuery ?? '')
+          l.accessRole !== 'viewer' &&
+          (l.id.toLowerCase() === parsed.targetListQuery ||
+            l.name.toLowerCase().includes(parsed.targetListQuery ?? ''))
       );
       if (matchedList) {
         resolvedListId = matchedList.id;
       }
     }
 
+    const targetList = lists.find((l) => l.id === resolvedListId);
+    const isSharedListTarget = Boolean(targetList?.isSharedWithMe);
+
     // Tarefas criadas sem data explícita nunca recebem vencimento automático, preservando o fluxo GTD
     const defaultDueDate = parsed.dueDate ?? null;
 
     const now = Date.now();
     const newTask: UITask = {
-      id: `task-${now}`,
+      id: `task-${now}-${Math.random().toString(36).slice(2, 6)}`,
       title: finalTitle,
       description: '',
       status: 'pending',
@@ -1275,11 +1480,16 @@ export const TaskManagerApp: React.FC = () => {
       recurrenceMode: parsed.recurrenceMode,
       reminders: parsed.reminders ?? [],
       listId: resolvedListId,
-      parentTaskId: null,
       sortOrder: tasks.length + 1,
       createdAt: now,
       updatedAt: now,
       completedAt: null,
+      ownerId: isSharedListTarget ? targetList?.ownerId : user.id,
+      ownerEmail: isSharedListTarget ? targetList?.ownerEmail : user.email,
+      accessRole: isSharedListTarget ? targetList?.accessRole ?? 'editor' : 'owner',
+      sharedVia: isSharedListTarget ? 'list' : undefined,
+      sharedListName: isSharedListTarget ? targetList?.name : undefined,
+      shareCount: 0,
     };
 
     const nextTasks = [newTask, ...tasksRef.current];
@@ -1287,7 +1497,7 @@ export const TaskManagerApp: React.FC = () => {
     setTasks(nextTasks);
     saveCache(listsRef.current, nextTasks);
     setQuickInput('');
-    if (!currentCustomProject) {
+    if (!canCaptureInCurrentProject) {
       setViewLayout('list');
       handleSelectView('inbox');
     }
@@ -1299,6 +1509,7 @@ export const TaskManagerApp: React.FC = () => {
 
   // Executar a transição de status de fato (Pending / Completed) + Repetições GTD
   const executeToggleStatus = (task: UITask, nextStatus: TaskStatus) => {
+    if (task.accessRole === 'viewer') return;
     const now = Date.now();
 
     if (nextStatus === 'completed') {
@@ -1323,7 +1534,7 @@ export const TaskManagerApp: React.FC = () => {
         latestTask.recurrenceMode
       );
 
-      const nextOccurrenceTaskId = `task-${now}-rec`;
+      const nextOccurrenceTaskId = `task-${now}-${Math.random().toString(36).slice(2, 5)}-rec`;
       const nextOccurrenceTask: UITask = {
         ...latestTask,
         id: nextOccurrenceTaskId,
@@ -1335,19 +1546,6 @@ export const TaskManagerApp: React.FC = () => {
         updatedAt: now,
         completedAt: null,
       };
-
-      const nextSubtasks: UITask[] = tasksRef.current
-        .filter((sub) => sub.parentTaskId === latestTask.id && !sub.deletedAt)
-        .map((sub, index) => ({
-          ...sub,
-          id: `sub-${now}-rec-${index}`,
-          description: resetChecklistsInContent(sub.description),
-          status: 'pending',
-          parentTaskId: nextOccurrenceTaskId,
-          createdAt: now,
-          updatedAt: now,
-          completedAt: null,
-        }));
 
       const formattedNextDate = new Date(nextDueDate).toLocaleDateString('pt-BR', {
         day: '2-digit',
@@ -1369,7 +1567,6 @@ export const TaskManagerApp: React.FC = () => {
 
       const nextTasks = [
         nextOccurrenceTask,
-        ...nextSubtasks,
         ...tasksRef.current.map((item) =>
           item.id === latestTask.id
             ? {
@@ -1385,14 +1582,20 @@ export const TaskManagerApp: React.FC = () => {
       setTasks(nextTasks);
       saveCache(listsRef.current, nextTasks);
 
-      // Enfileira atomicamente a criação da próxima ocorrência (e subtarefas) e a conclusão da atual
-      enqueueMutation({ type: 'CREATE_TASK', task: nextOccurrenceTask, createdAt: now });
-      for (const nextSub of nextSubtasks) {
-        enqueueMutation({ type: 'CREATE_TASK', task: nextSub, createdAt: now });
-      }
+      const shouldPropagateTaskShares =
+        latestTask.sharedVia === 'task' || (latestTask.shareCount ?? 0) > 0;
+
+      // Enfileira atomicamente a criação da próxima ocorrência e a conclusão da atual
+      enqueueMutation({
+        type: 'CREATE_TASK',
+        task: nextOccurrenceTask,
+        createdAt: now,
+        sourceSharedTaskId: shouldPropagateTaskShares ? latestTask.id : undefined,
+      });
       enqueueMutation({
         type: 'UPDATE_TASK',
         taskId: latestTask.id,
+        ownerId: latestTask.ownerId,
         updates: {
           status: 'completed',
           completedAt: now,
@@ -1428,6 +1631,7 @@ export const TaskManagerApp: React.FC = () => {
     enqueueMutation({
       type: 'UPDATE_TASK',
       taskId: task.id,
+      ownerId: latestTask.ownerId,
       updates: {
         status: nextStatus,
         completedAt,
@@ -1437,7 +1641,12 @@ export const TaskManagerApp: React.FC = () => {
     void triggerSync();
 
     // Se estava na visualização do Inbox e concluiu a última tarefa pendente do Inbox, redireciona para Hoje
-    if (activeView === 'inbox' && nextStatus === 'completed' && task.listId === 'inbox') {
+    if (
+      activeView === 'inbox' &&
+      nextStatus === 'completed' &&
+      !task.sharedVia &&
+      task.listId === 'inbox'
+    ) {
       if (!hasPendingInboxTasks(nextTasks)) {
         setTimeout(() => {
           setActiveView('today');
@@ -1449,6 +1658,7 @@ export const TaskManagerApp: React.FC = () => {
 
   // Alternar Status com confirmação para conclusão
   const handleToggleStatus = (task: UITask, targetStatus?: TaskStatus) => {
+    if (task.accessRole === 'viewer') return;
     const nextStatus: TaskStatus =
       targetStatus ?? (task.status === 'completed' ? 'pending' : 'completed');
 
@@ -1486,10 +1696,21 @@ export const TaskManagerApp: React.FC = () => {
       >
     >
   ): Promise<void> => {
+    const existingTask = tasksRef.current.find((item) => item.id === taskId);
+    if (existingTask?.accessRole === 'viewer') return;
+
+    const sanitizedUpdates =
+      existingTask?.accessRole && existingTask.accessRole !== 'owner'
+        ? (() => {
+            const { listId: _ignored, ...rest } = updates;
+            return rest;
+          })()
+        : updates;
+
     const now = Date.now();
     const nextTasks = tasksRef.current.map((item) => {
       if (item.id === taskId) {
-        const updated = { ...item, ...updates, updatedAt: now };
+        const updated = { ...item, ...sanitizedUpdates, updatedAt: now };
         void NotificationService.scheduleTaskReminders(updated);
         return updated;
       }
@@ -1502,37 +1723,10 @@ export const TaskManagerApp: React.FC = () => {
     enqueueMutation({
       type: 'UPDATE_TASK',
       taskId,
-      updates,
+      ownerId: existingTask?.ownerId,
+      updates: sanitizedUpdates,
       updatedAt: now,
     });
-    void triggerSync();
-  };
-
-  // Adicionar Subtarefa
-  const handleAddSubtask = (parentTask: UITask, title: string) => {
-    const clean = title.trim();
-    if (!clean) return;
-    const now = Date.now();
-    const sub: UITask = {
-      id: `sub-${now}`,
-      title: clean,
-      description: '',
-      status: 'pending',
-      priority: 0,
-      isPinned: false,
-      dueDate: null,
-      recurrenceRule: null,
-      recurrenceMode: 'fixed',
-      listId: parentTask.listId,
-      parentTaskId: parentTask.id,
-      sortOrder: tasks.length + 1,
-      createdAt: now,
-      updatedAt: now,
-      completedAt: null,
-    };
-    setTasks((prev) => [...prev, sub]);
-    void NativeBridge.hapticLightImpact();
-    enqueueMutation({ type: 'CREATE_TASK', task: sub, createdAt: now });
     void triggerSync();
   };
 
@@ -1546,6 +1740,7 @@ export const TaskManagerApp: React.FC = () => {
   }, [noteFolders, activeFolderId]);
 
   const activeViewTitle = useMemo(() => {
+    if (activeView === 'settings') return 'Configurações';
     if (activeView === 'trash') return 'Lixeira';
     if (appMode === 'notes') {
       if (activeFolderId === 'all') return 'Todas as Anotações';
@@ -1554,6 +1749,7 @@ export const TaskManagerApp: React.FC = () => {
     if (activeView === 'today') return 'Hoje';
     if (activeView === 'next_days' || activeView === 'next_7_days') return 'Próximos Dias';
     if (activeView === 'calendar') return 'Calendário & Eventos';
+    if (activeView === 'shared') return 'Compartilhadas';
     if (activeView === 'projects') return 'Lista de Projetos GTD';
     if (activeView === 'completed') return 'Concluídas';
     return listMap[activeView]?.name ?? 'Inbox';
@@ -1562,8 +1758,17 @@ export const TaskManagerApp: React.FC = () => {
   const isShowingCalendar =
     (activeView === 'calendar' || viewLayout === 'calendar') &&
     activeView !== 'projects' &&
+    activeView !== 'shared' &&
     activeView !== 'completed' &&
-    activeView !== 'trash';
+    activeView !== 'trash' &&
+    activeView !== 'settings';
+
+  const handleToggleAppMode = (mode: AppNavigationMode) => {
+    setAppMode(mode);
+    if (activeView === 'settings') {
+      handleSelectView('inbox');
+    }
+  };
 
   return (
     <div
@@ -1575,7 +1780,7 @@ export const TaskManagerApp: React.FC = () => {
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         appMode={appMode}
-        onToggleMode={setAppMode}
+        onToggleMode={handleToggleAppMode}
         activeView={activeView}
         onSelectView={handleSelectView}
         lists={lists}
@@ -1583,7 +1788,7 @@ export const TaskManagerApp: React.FC = () => {
         activeFolderId={activeFolderId}
         onSelectFolder={(fId) => {
           setActiveFolderId(fId);
-          if (activeView === 'trash') {
+          if (activeView === 'trash' || activeView === 'settings') {
             setActiveView('inbox');
           }
         }}
@@ -1601,6 +1806,10 @@ export const TaskManagerApp: React.FC = () => {
         isProjectsCollapsed={isProjectsCollapsed}
         onToggleProjectsCollapsed={handleToggleProjectsCollapsed}
         getTaskCountForView={getTaskCountForView}
+        pendingInvitationsCount={pendingInvitations.length}
+        userEmail={user.email}
+        mustChangePassword={user.mustChangePassword}
+        onOpenSettings={() => handleSelectView('settings')}
       />
 
       {/* Menu Lateral Mobile Drawer */}
@@ -1608,7 +1817,7 @@ export const TaskManagerApp: React.FC = () => {
         isOpen={isMobileDrawerOpen}
         onClose={() => setIsMobileDrawerOpen(false)}
         appMode={appMode}
-        onToggleMode={setAppMode}
+        onToggleMode={handleToggleAppMode}
         activeView={activeView}
         onSelectView={handleSelectView}
         lists={lists}
@@ -1616,7 +1825,7 @@ export const TaskManagerApp: React.FC = () => {
         activeFolderId={activeFolderId}
         onSelectFolder={(fId) => {
           setActiveFolderId(fId);
-          if (activeView === 'trash') {
+          if (activeView === 'trash' || activeView === 'settings') {
             setActiveView('inbox');
           }
         }}
@@ -1634,10 +1843,107 @@ export const TaskManagerApp: React.FC = () => {
         isProjectsCollapsed={isProjectsCollapsed}
         onToggleProjectsCollapsed={handleToggleProjectsCollapsed}
         getTaskCountForView={getTaskCountForView}
+        pendingInvitationsCount={pendingInvitations.length}
+        userEmail={user.email}
+        mustChangePassword={user.mustChangePassword}
+        onOpenSettings={() => handleSelectView('settings')}
       />
 
       {/* Área Principal */}
-      <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden">
+      <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-zinc-950">
+        {/* Cabeçalho fixo opaco no topo no mobile (evita sombreamento/scrim do Safari/iOS) */}
+        <div
+          ref={headerBarRef}
+          style={{ top: 'var(--app-translate-y, 0px)' }}
+          className="fixed inset-x-0 top-0 z-20 bg-zinc-950 pt-[env(safe-area-inset-top)] md:static md:z-auto md:pt-0"
+        >
+          <MainHeader
+            appMode={appMode}
+            activeView={activeView}
+            activeViewTitle={activeViewTitle}
+            isShowingCalendar={isShowingCalendar}
+            viewLayout={viewLayout}
+            onSetViewLayout={setViewLayout}
+            onOpenMobileDrawer={() => setIsMobileDrawerOpen(true)}
+            completedCount={completedRootTasks.length}
+            onClearCompleted={() => setIsClearCompletedModalOpen(true)}
+            currentCustomProject={currentCustomProject}
+            onDeleteCustomProject={() => setProjectToDelete(currentCustomProject)}
+            onShareCustomProject={() => {
+              if (!currentCustomProject) return;
+              setShareTarget({
+                type: 'list',
+                id: currentCustomProject.id,
+                title: currentCustomProject.name,
+                color: currentCustomProject.color,
+                ownerId: currentCustomProject.ownerId,
+              });
+            }}
+            currentFolder={currentFolder}
+            onDeleteFolder={() => currentFolder && setFolderToDelete(currentFolder)}
+            onRenameFolder={(f) => setFolderToEdit(f)}
+            trashCount={trashTasks.length + trashNotes.length}
+            onEmptyTrash={() => setIsEmptyTrashModalOpen(true)}
+          />
+        </div>
+
+        <div
+          aria-hidden
+          className="shrink-0 md:hidden"
+          style={{ height: headerHeight > 0 ? headerHeight : 'env(safe-area-inset-top)' }}
+        />
+
+        {/* Banner de Senha Temporária */}
+        {user.mustChangePassword && activeView !== 'settings' && (
+          <button
+            type="button"
+            onClick={() => {
+              void NativeBridge.hapticLightImpact();
+              handleSelectView('settings');
+            }}
+            className="w-full px-4 py-2 bg-indigo-500/15 hover:bg-indigo-500/20 border-b border-indigo-500/25 text-indigo-200 text-xs flex items-center justify-between gap-2 text-left transition-colors"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <KeyRound className="w-3.5 h-3.5 shrink-0 text-indigo-400" />
+              <span className="truncate">
+                Você está usando a senha temporária inicial. Defina sua senha definitiva em Configurações.
+              </span>
+            </div>
+            <span className="text-[11px] font-semibold underline shrink-0 text-indigo-300">
+              Alterar agora
+            </span>
+          </button>
+        )}
+        {/* Banner de Convites Pendentes */}
+        {pendingInvitations.length > 0 && activeView !== 'shared' && activeView !== 'settings' && (
+          <button
+            type="button"
+            onClick={() => {
+              void NativeBridge.hapticLightImpact();
+              setAppMode('tasks');
+              handleSelectView('shared');
+            }}
+            className="w-full px-4 py-2 bg-cyan-500/12 hover:bg-cyan-500/18 border-b border-cyan-500/25 text-cyan-200 text-xs flex items-center justify-between gap-2 text-left transition-colors"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <MailOpen className="w-3.5 h-3.5 shrink-0 text-cyan-400" />
+              <span className="truncate">
+                Você tem{' '}
+                <strong>
+                  {pendingInvitations.length}{' '}
+                  {pendingInvitations.length === 1
+                    ? 'convite pendente'
+                    : 'convites pendentes'}
+                </strong>{' '}
+                de compartilhamento.
+              </span>
+            </div>
+            <span className="text-[11px] font-semibold underline shrink-0 text-cyan-300">
+              Ver convites
+            </span>
+          </button>
+        )}
+
         {/* Banner de Aviso quando Offline */}
         {syncState === 'offline' && (
           <div
@@ -1660,26 +1966,6 @@ export const TaskManagerApp: React.FC = () => {
           </div>
         )}
 
-        {/* Cabeçalho */}
-        <MainHeader
-          appMode={appMode}
-          activeView={activeView}
-          activeViewTitle={activeViewTitle}
-          isShowingCalendar={isShowingCalendar}
-          viewLayout={viewLayout}
-          onSetViewLayout={setViewLayout}
-          onOpenMobileDrawer={() => setIsMobileDrawerOpen(true)}
-          completedCount={completedRootTasks.length}
-          onClearCompleted={() => setIsClearCompletedModalOpen(true)}
-          currentCustomProject={currentCustomProject}
-          onDeleteCustomProject={() => setProjectToDelete(currentCustomProject)}
-          currentFolder={currentFolder}
-          onDeleteFolder={() => currentFolder && setFolderToDelete(currentFolder)}
-          onRenameFolder={(f) => setFolderToEdit(f)}
-          trashCount={trashTasks.length + trashNotes.length}
-          onEmptyTrash={() => setIsEmptyTrashModalOpen(true)}
-        />
-
         {/* Banner de Confirmação de Recorrência Gerada */}
         {recurrenceBanner && (
           <div className="mx-4 mt-2.5 px-3.5 py-2 rounded-xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-200 text-xs flex items-center justify-between gap-2">
@@ -1696,8 +1982,15 @@ export const TaskManagerApp: React.FC = () => {
         )}
 
         {/* Conteúdo Central */}
-        <section className="flex-1 min-h-0 native-scroll-container px-4 py-3 pb-4">
-          {isLoading ? (
+        <section className="flex-1 min-h-0 native-scroll-container bg-zinc-950 px-4 py-3 pb-4">
+          {activeView === 'settings' ? (
+            <SettingsView
+              user={user}
+              pendingCount={pendingCount}
+              onUserUpdated={onUserUpdated}
+              onLogout={onLogout}
+            />
+          ) : isLoading ? (
             <div className="h-64 flex flex-col items-center justify-center text-center px-6">
               <RefreshCw className="w-8 h-8 text-indigo-400 animate-spin mb-3" />
               <p className="text-xs text-zinc-400">Carregando...</p>
@@ -1742,6 +2035,34 @@ export const TaskManagerApp: React.FC = () => {
               onToggleStatus={handleToggleStatus}
               onDeleteTask={(t) => setTaskToDelete(t as UITask)}
             />
+          ) : activeView === 'shared' ? (
+            <SharedView
+              pendingInvitations={pendingInvitations}
+              sharedWithMeLists={sharedWithMeLists}
+              sharedByMeLists={sharedByMeLists}
+              sharedWithMeTasks={sharedWithMeTasks}
+              sharedByMeTasks={sharedByMeTasks}
+              listMap={listMap}
+              selectedTaskId={selectedTaskId}
+              respondingInviteId={respondingInviteId}
+              onRespondInvitation={(inv, action) =>
+                void handleRespondInvitation(inv, action)
+              }
+              onSelectList={handleSelectView}
+              onOpenShareList={(list) =>
+                setShareTarget({
+                  type: 'list',
+                  id: list.id,
+                  title: list.name,
+                  color: list.color,
+                  ownerId: list.ownerId,
+                })
+              }
+              onSelectTask={(t) => setSelectedTaskId(t.id)}
+              onToggleStatus={handleToggleStatus}
+              onDeleteTask={(t) => setTaskToDelete(t)}
+              getTaskCountForList={getTaskCountForView}
+            />
           ) : activeView === 'projects' ? (
             <ProjectsHub
               projectStats={projectStats}
@@ -1749,6 +2070,15 @@ export const TaskManagerApp: React.FC = () => {
               onDeleteProject={(p) => {
                 const target = lists.find((l) => l.id === p.id);
                 if (target) setProjectToDelete(target);
+              }}
+              onShareProject={(p) => {
+                setShareTarget({
+                  type: 'list',
+                  id: p.id,
+                  title: p.name,
+                  color: p.color,
+                  ownerId: p.ownerId,
+                });
               }}
               onCreateProject={() => setIsNewProjectModalOpen(true)}
             />
@@ -1758,7 +2088,6 @@ export const TaskManagerApp: React.FC = () => {
               pendingTasks={pendingRootTasks}
               futureTasks={futureRootTasks}
               completedTasks={completedRootTasks}
-              allTasks={activeTasks}
               listMap={listMap}
               selectedTaskId={selectedTaskId}
               onSelectTask={(t) => setSelectedTaskId(t.id)}
@@ -1770,15 +2099,26 @@ export const TaskManagerApp: React.FC = () => {
           )}
         </section>
 
-        {/* Barra de Captura Rápida (Quick Capture - apenas no modo Tarefas e fora da Lixeira) */}
-        {appMode === 'tasks' && activeView !== 'trash' && (
-          <QuickCaptureBar
-            value={quickInput}
-            onChange={setQuickInput}
-            onSubmit={handleQuickAddSubmit}
-            activeView={activeView}
-          />
-        )}
+        {/* Barra de Captura Rápida (Quick Capture - apenas no modo Tarefas e fora da Lixeira/Configurações) */}
+        {appMode === 'tasks' &&
+          activeView !== 'trash' &&
+          activeView !== 'settings' &&
+          (currentCustomProject?.accessRole === 'viewer' ? (
+            <div className="shrink-0 px-4 py-2.5 border-t border-zinc-800/80 bg-zinc-950 text-xs text-amber-300/90 flex items-center justify-center gap-2 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+              <Eye className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              <span>
+                Lista somente leitura • Apenas editores e o proprietário podem
+                adicionar ou alterar tarefas.
+              </span>
+            </div>
+          ) : (
+            <QuickCaptureBar
+              value={quickInput}
+              onChange={setQuickInput}
+              onSubmit={handleQuickAddSubmit}
+              activeView={activeView}
+            />
+          ))}
       </main>
 
       {/* Painel Lateral / Bottom Sheet de Detalhes da Tarefa */}
@@ -1787,13 +2127,42 @@ export const TaskManagerApp: React.FC = () => {
         onClose={() => setSelectedTaskId(null)}
         listMap={listMap}
         listSelectOptions={listSelectOptions}
-        subtasks={selectedTaskSubtasks}
         onUpdateTask={handleUpdateTask}
         onToggleStatus={handleToggleStatus}
         onDeleteTask={(t) => setTaskToDelete(t)}
-        onAddSubtask={handleAddSubtask}
-        onDeleteSubtask={handleDeleteSubtask}
+        onShareTask={(t) =>
+          setShareTarget({
+            type: 'task',
+            id: t.id,
+            title: t.title,
+            ownerId: t.ownerId,
+          })
+        }
       />
+
+      {/* Modal de Compartilhamento de Lista / Tarefa */}
+      {shareTarget && (
+        <ShareModal
+          isOpen={Boolean(shareTarget)}
+          targetType={shareTarget.type}
+          targetId={shareTarget.id}
+          targetTitle={shareTarget.title}
+          targetColor={shareTarget.color}
+          ownerId={shareTarget.ownerId}
+          currentUserId={user.id}
+          isOffline={syncState === 'offline'}
+          onClose={() => setShareTarget(null)}
+          onChanged={() => triggerSync(false, true)}
+          onLeft={() => {
+            if (shareTarget.type === 'list' && activeView === shareTarget.id) {
+              setActiveView('shared');
+            }
+            if (shareTarget.type === 'task' && selectedTaskId === shareTarget.id) {
+              setSelectedTaskId(null);
+            }
+          }}
+        />
+      )}
 
       {/* Drawer / Sheet de Leitura e Edição da Anotação */}
       <NoteEditorSheet
@@ -1888,17 +2257,8 @@ export const TaskManagerApp: React.FC = () => {
         subtitle={taskToComplete?.title}
         description={(() => {
           if (!taskToComplete) return '';
-          const pendingSubtasks = tasks.filter(
-            (t) => t.parentTaskId === taskToComplete.id && t.status === 'pending'
-          ).length;
-          if (pendingSubtasks > 0) {
-            return `Esta tarefa possui ${pendingSubtasks} subtarefa(s) ainda pendente(s). Deseja marcá-la como concluída mesmo assim?`;
-          }
           if (taskToComplete.recurrenceRule) {
             return 'Esta tarefa é recorrente. Ao confirmar a conclusão, a próxima ocorrência será gerada e agendada automaticamente.';
-          }
-          if (taskToComplete.parentTaskId !== null) {
-            return 'Deseja confirmar a conclusão desta subtarefa?';
           }
           return 'Deseja confirmar a conclusão desta tarefa?';
         })()}
@@ -1918,12 +2278,6 @@ export const TaskManagerApp: React.FC = () => {
           if (!taskToDelete) return '';
           if (taskToDelete.deletedAt) {
             return 'Esta tarefa será excluída permanentemente agora. Esta ação não pode ser desfeita.';
-          }
-          const childCount = tasks.filter(
-            (t) => t.parentTaskId === taskToDelete.id && !t.deletedAt
-          ).length;
-          if (childCount > 0) {
-            return `Esta tarefa e suas ${childCount} subtarefa(s) vinculadas serão enviadas para a Lixeira e ficarão guardadas por 30 dias antes de serem apagadas.`;
           }
           if (taskToDelete.recurrenceRule) {
             return 'Esta tarefa recorrente será enviada para a Lixeira e ficará guardada por 30 dias.';

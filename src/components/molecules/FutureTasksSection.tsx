@@ -7,7 +7,6 @@ import type { UIList, UITask } from '../../types/task';
 
 export interface FutureTasksSectionProps {
   futureTasks: UITask[];
-  allTasks: UITask[];
   listMap: Record<string, UIList>;
   selectedTaskId: string | null;
   onSelectTask: (task: UITask) => void;
@@ -21,7 +20,6 @@ export interface FutureTasksSectionProps {
  */
 export const FutureTasksSection: React.FC<FutureTasksSectionProps> = ({
   futureTasks,
-  allTasks,
   listMap,
   selectedTaskId,
   onSelectTask,
@@ -63,13 +61,11 @@ export const FutureTasksSection: React.FC<FutureTasksSectionProps> = ({
       {isExpanded && (
         <div className="mt-2 space-y-1">
           {futureTasks.map((task) => {
-            const subtasks = allTasks.filter((s) => s.parentTaskId === task.id);
             const listName = listMap[task.listId]?.name ?? 'Ações Seguintes';
             return (
               <TaskRow
                 key={task.id}
                 task={task}
-                subtasks={subtasks}
                 listName={listName}
                 isSelected={selectedTaskId === task.id}
                 onSelect={onSelectTask}

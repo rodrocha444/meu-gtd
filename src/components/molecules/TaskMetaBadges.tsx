@@ -1,23 +1,23 @@
 import React from 'react';
-import { AlignLeft, CornerDownRight } from 'lucide-react';
+import { AlignLeft } from 'lucide-react';
 import type { RecurrenceMode, TaskStatus } from '../../db/schema';
 import type { TaskReminder } from '../../types/task';
 import { RecurrenceBadge } from '../atoms/RecurrenceBadge';
 import { DateBadge } from '../atoms/DateBadge';
 import { ReminderBadge } from '../atoms/ReminderBadge';
+import { ShareBadge, type ShareBadgeVariant } from '../atoms/ShareBadge';
 
 interface TaskMetaBadgesProps {
   listName: string;
   recurrenceLabel: string | null;
   recurrenceMode: RecurrenceMode;
   hasDescription: boolean;
-  subtasksTotal: number;
-  subtasksDone: number;
   status: TaskStatus;
   formattedDate: string | null;
   formattedCompletion: string | null;
   reminders?: TaskReminder[];
   isOverdue?: boolean;
+  shareBadge?: { label: string; variant: ShareBadgeVariant } | null;
 }
 
 export const TaskMetaBadges: React.FC<TaskMetaBadgesProps> = ({
@@ -25,18 +25,25 @@ export const TaskMetaBadges: React.FC<TaskMetaBadgesProps> = ({
   recurrenceLabel,
   recurrenceMode,
   hasDescription,
-  subtasksTotal,
-  subtasksDone,
   status,
   formattedDate,
   formattedCompletion,
   reminders,
   isOverdue = false,
+  shareBadge = null,
 }) => (
   <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
     <span className="text-[11px] text-zinc-400 bg-zinc-800/90 px-1.5 py-0.5 rounded">
       {listName}
     </span>
+
+    {shareBadge && (
+      <ShareBadge
+        label={shareBadge.label}
+        variant={shareBadge.variant}
+        size="sm"
+      />
+    )}
 
     {recurrenceLabel && (
       <RecurrenceBadge
@@ -52,13 +59,6 @@ export const TaskMetaBadges: React.FC<TaskMetaBadgesProps> = ({
       >
         <AlignLeft className="w-3 h-3 text-zinc-400" />
         <span>Nota</span>
-      </span>
-    )}
-
-    {subtasksTotal > 0 && (
-      <span className="text-[11px] text-zinc-400 flex items-center gap-0.5">
-        <CornerDownRight className="w-3 h-3" />
-        {subtasksDone}/{subtasksTotal}
       </span>
     )}
 

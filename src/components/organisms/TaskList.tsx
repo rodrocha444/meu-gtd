@@ -19,7 +19,6 @@ export interface TaskListProps {
   pendingTasks: UITask[];
   futureTasks?: UITask[];
   completedTasks: UITask[];
-  allTasks: UITask[];
   listMap: Record<string, UIList>;
   selectedTaskId: string | null;
   onSelectTask: (task: UITask) => void;
@@ -34,7 +33,6 @@ export const TaskList: React.FC<TaskListProps> = ({
   pendingTasks,
   futureTasks = [],
   completedTasks,
-  allTasks,
   listMap,
   selectedTaskId,
   onSelectTask,
@@ -141,13 +139,11 @@ export const TaskList: React.FC<TaskListProps> = ({
     return (
       <div className="space-y-1">
         {completedTasks.map((task) => {
-          const subtasks = allTasks.filter((s) => s.parentTaskId === task.id);
           const listName = listMap[task.listId]?.name ?? 'Inbox';
           return (
             <TaskRow
               key={task.id}
               task={task}
-              subtasks={subtasks}
               listName={listName}
               isSelected={selectedTaskId === task.id}
               onSelect={onSelectTask}
@@ -197,13 +193,11 @@ export const TaskList: React.FC<TaskListProps> = ({
 
       {/* Tarefas Pendentes / Imediatas */}
       {pendingTasks.map((task) => {
-        const subtasks = allTasks.filter((s) => s.parentTaskId === task.id);
         const listName = listMap[task.listId]?.name ?? 'Inbox';
         return (
           <TaskRow
             key={task.id}
             task={task}
-            subtasks={subtasks}
             listName={listName}
             isSelected={selectedTaskId === task.id}
             onSelect={onSelectTask}
@@ -217,7 +211,6 @@ export const TaskList: React.FC<TaskListProps> = ({
       {futureTasks.length > 0 && (
         <FutureTasksSection
           futureTasks={futureTasks}
-          allTasks={allTasks}
           listMap={listMap}
           selectedTaskId={selectedTaskId}
           onSelectTask={onSelectTask}
@@ -231,7 +224,6 @@ export const TaskList: React.FC<TaskListProps> = ({
         <CompletedTasksSection
           key={`completed-${activeView}`}
           completedTasks={completedTasks}
-          allTasks={allTasks}
           listMap={listMap}
           selectedTaskId={selectedTaskId}
           onSelectTask={onSelectTask}

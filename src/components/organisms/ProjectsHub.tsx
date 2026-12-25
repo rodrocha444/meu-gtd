@@ -7,6 +7,7 @@ interface ProjectsHubProps {
   projectStats: ProjectStat[];
   onSelectView: (viewId: string) => void;
   onDeleteProject: (project: ProjectStat) => void;
+  onShareProject?: (project: ProjectStat) => void;
   onCreateProject: () => void;
 }
 
@@ -14,6 +15,7 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
   projectStats,
   onSelectView,
   onDeleteProject,
+  onShareProject,
   onCreateProject,
 }) => {
   return (
@@ -57,6 +59,7 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
               project={proj}
               onView={onSelectView}
               onDelete={onDeleteProject}
+              onShare={onShareProject}
             />
           ))}
         </div>

@@ -1,4 +1,34 @@
-import type { RecurrenceMode, TaskPriority, TaskStatus } from '../db/schema';
+import type {
+  RecurrenceMode,
+  ShareAccessRole,
+  ShareRole,
+  ShareStatus,
+  ShareTargetType,
+  TaskPriority,
+  TaskStatus,
+} from '../db/schema';
+
+export interface ShareMember {
+  id: string;
+  userId: string;
+  email: string;
+  role: ShareRole;
+  status: ShareStatus;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ShareInvitation {
+  id: string;
+  targetType: ShareTargetType;
+  targetId: string;
+  ownerId: string;
+  ownerEmail: string;
+  title: string;
+  color?: string;
+  role: ShareRole;
+  createdAt: number;
+}
 
 export interface UIList {
   id: string;
@@ -8,6 +38,12 @@ export interface UIList {
   isGtdSystem: boolean;
   sortOrder: number;
   createdAt?: number;
+  ownerId?: string;
+  ownerEmail?: string;
+  accessRole?: ShareAccessRole;
+  isSharedWithMe?: boolean;
+  shareCount?: number;
+  shareId?: string;
 }
 
 export interface TaskReminder {
@@ -28,12 +64,18 @@ export interface UITask {
   recurrenceMode: RecurrenceMode;
   reminders?: TaskReminder[];
   listId: string;
-  parentTaskId: string | null;
   sortOrder: number;
   createdAt: number;
   updatedAt: number;
   completedAt: number | null;
   deletedAt?: number | null;
+  ownerId?: string;
+  ownerEmail?: string;
+  accessRole?: ShareAccessRole;
+  sharedVia?: 'list' | 'task';
+  sharedListName?: string;
+  shareCount?: number;
+  shareId?: string;
 }
 
 export type SmartViewId =
@@ -44,7 +86,9 @@ export type SmartViewId =
   | 'calendar'
   | 'next_actions'
   | 'someday'
+  | 'shared'
   | 'projects'
   | 'completed'
   | 'trash'
+  | 'settings'
   | string;

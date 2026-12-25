@@ -13,12 +13,14 @@ import {
   Minimize2,
   RefreshCw,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import type { RecurrenceMode, TaskPriority, TaskStatus } from '../../db/schema';
 import { NativeBridge } from '../../lib/native';
 import { getPriorityMeta } from '../../constants/priority';
 import { SheetHandle } from '../atoms/SheetHandle';
+import { ShareBadge } from '../atoms/ShareBadge';
 import {
   CustomDatePicker,
   CustomRecurrencePicker,
@@ -42,7 +44,6 @@ interface TaskDetailSheetProps {
   onClose: () => void;
   listMap: Record<string, UIList>;
   listSelectOptions: CustomSelectOption<string>[];
-  subtasks?: UITask[];
   onUpdateTask: (
     taskId: string,
     updates: Partial<
@@ -61,8 +62,7 @@ interface TaskDetailSheetProps {
   ) => Promise<void> | void;
   onToggleStatus: (task: UITask, targetStatus?: TaskStatus) => void;
   onDeleteTask: (task: UITask) => void;
-  onAddSubtask?: (parentTask: UITask, title: string) => void;
-  onDeleteSubtask?: (subtaskId: string) => void;
+  onShareTask?: (task: UITask) => void;
 }
 
 export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
@@ -73,6 +73,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
   onUpdateTask,
   onToggleStatus,
   onDeleteTask,
+  onShareTask,
 }) => {
   // Rascunho local de edição da tarefa
   const [draftTitle, setDraftTitle] = useState('');
@@ -240,6 +241,8 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
 
   // Inicializa o rascunho quando a tarefa selecionada muda
   const prevTaskIdRef = useRef(selectedTask?.id);
+  const lastLoadedUpdatedAtRef = useRef<number>(selectedTask?.updatedAt ?? 0);
+
   useEffect(() => {
     if (prevTaskIdRef.current && prevTaskIdRef.current !== selectedTask?.id) {
       if (debounceTimerRef.current) {
@@ -251,6 +254,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
     prevTaskIdRef.current = selectedTask?.id;
 
     if (selectedTask) {
+      lastLoadedUpdatedAtRef.current = selectedTask.updatedAt;
       setDraftTitle(selectedTask.title);
       draftTitleRef.current = selectedTask.title;
       const { cleanText, images } = extractImagesFromMarkdown(
@@ -277,10 +281,41 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
       const hasDescription = Boolean(
         selectedTask.description && selectedTask.description.trim().length > 0
       );
-      setIsPreviewMode(hasDescription);
+      setIsPreviewMode(hasDescription || selectedTask.accessRole === 'viewer');
       setIsExpandedModalOpen(false);
     }
   }, [selectedTask?.id]);
+
+  // Reflete alterações remotas vindas da sincronização em segundo plano quando o usuário não está digitando
+  useEffect(() => {
+    if (!selectedTask) return;
+    if (selectedTask.updatedAt <= lastLoadedUpdatedAtRef.current) return;
+    if (debounceTimerRef.current || saveStatus === 'saving') return;
+
+    lastLoadedUpdatedAtRef.current = selectedTask.updatedAt;
+    setDraftTitle(selectedTask.title);
+    draftTitleRef.current = selectedTask.title;
+    const { cleanText, images } = extractImagesFromMarkdown(
+      selectedTask.description || ''
+    );
+    setCleanDescription(cleanText);
+    setAttachedImages(images);
+    attachedImagesRef.current = images;
+    setDraftDescription(selectedTask.description);
+    draftDescriptionRef.current = selectedTask.description;
+    setDraftListId(selectedTask.listId);
+    draftListIdRef.current = selectedTask.listId;
+    setDraftDueDate(selectedTask.dueDate);
+    draftDueDateRef.current = selectedTask.dueDate;
+    setDraftRecurrenceRule(selectedTask.recurrenceRule);
+    draftRecurrenceRuleRef.current = selectedTask.recurrenceRule;
+    setDraftRecurrenceMode(selectedTask.recurrenceMode);
+    draftRecurrenceModeRef.current = selectedTask.recurrenceMode;
+    setDraftPriority(selectedTask.priority);
+    draftPriorityRef.current = selectedTask.priority;
+    setDraftReminders(selectedTask.reminders ?? []);
+    draftRemindersRef.current = selectedTask.reminders ?? [];
+  }, [selectedTask?.updatedAt, saveStatus]);
 
   // Garante salvar alterações pendentes ao fechar ou desmontar
   useEffect(() => {
@@ -313,7 +348,18 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
 
   if (!selectedTask) return null;
 
+  const isOwner = !selectedTask.accessRole || selectedTask.accessRole === 'owner';
+  const isReadOnly = selectedTask.accessRole === 'viewer';
+  const effectivePreviewMode = isReadOnly || isPreviewMode;
+  const headerListLabel =
+    selectedTask.sharedVia === 'task'
+      ? selectedTask.sharedListName
+        ? `${selectedTask.sharedListName} • Compartilhada`
+        : 'Tarefa compartilhada'
+      : listMap[draftListId]?.name ?? selectedTask.sharedListName ?? 'Inbox';
+
   const handlePriorityChange = (priority: TaskPriority) => {
+    if (isReadOnly) return;
     void NativeBridge.hapticLightImpact();
     setDraftPriority(priority);
     draftPriorityRef.current = priority;
@@ -321,6 +367,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
   };
 
   const handleToggleTaskStatus = () => {
+    if (isReadOnly) return;
     void flushSave();
     onToggleStatus(
       selectedTask,
@@ -731,52 +778,75 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
           <SheetHandle />
 
           {/* Header do Detalhe */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-zinc-400">
-                {listMap[draftListId]?.name ?? 'Inbox'}
+          <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xs font-semibold text-zinc-400 truncate">
+                {headerListLabel}
               </span>
               {saveStatus === 'saving' && (
-                <span className="flex items-center gap-1 text-[11px] text-zinc-400">
+                <span className="flex items-center gap-1 text-[11px] text-zinc-400 shrink-0">
                   <RefreshCw className="w-2.5 h-2.5 animate-spin text-indigo-400" />
                   <span className="hidden sm:inline">Salvando...</span>
                 </span>
               )}
               {saveStatus === 'saved' && (
-                <span className="flex items-center gap-1 text-[11px] text-emerald-400/80">
+                <span className="flex items-center gap-1 text-[11px] text-emerald-400/80 shrink-0">
                   <Check className="w-2.5 h-2.5 text-emerald-400" />
                   <span className="hidden sm:inline">Salvo</span>
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
-              {/* Botão Concluir Tarefa */}
-              <button
-                type="button"
-                onClick={handleToggleTaskStatus}
-                className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition-colors ${
-                  selectedTask.status === 'completed'
-                    ? 'bg-emerald-600/25 text-emerald-300 border-emerald-500/40 hover:bg-emerald-600/35'
-                    : 'bg-zinc-800/70 text-zinc-400 border-zinc-700/60 hover:text-emerald-400 hover:border-emerald-500/30'
-                }`}
-              >
-                <Check className="w-3 h-3 stroke-[2.5]" />
-                <span>{selectedTask.status === 'completed' ? 'Concluída' : 'Concluir'}</span>
-              </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Botão Compartilhar Tarefa */}
+              {onShareTask && (
+                <button
+                  type="button"
+                  aria-label="Compartilhar tarefa"
+                  onClick={() => {
+                    void NativeBridge.hapticLightImpact();
+                    onShareTask(selectedTask);
+                  }}
+                  className={`p-1.5 rounded-lg border transition-colors ${
+                    selectedTask.sharedVia || (selectedTask.shareCount ?? 0) > 0
+                      ? 'border-cyan-500/35 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
+                      : 'border-zinc-700/60 bg-zinc-800/70 text-zinc-400 hover:text-cyan-300 hover:border-cyan-500/30'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                </button>
+              )}
 
-              {/* Botão Excluir Tarefa */}
-              <button
-                type="button"
-                aria-label="Excluir tarefa"
-                onClick={() => {
-                  void NativeBridge.hapticLightImpact();
-                  onDeleteTask(selectedTask);
-                }}
-                className="p-1.5 rounded-lg border border-zinc-700/60 bg-zinc-800/70 text-zinc-400 hover:text-red-400 hover:bg-red-500/15 hover:border-red-500/30 transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              {/* Botão Concluir Tarefa */}
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={handleToggleTaskStatus}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition-colors ${
+                    selectedTask.status === 'completed'
+                      ? 'bg-emerald-600/25 text-emerald-300 border-emerald-500/40 hover:bg-emerald-600/35'
+                      : 'bg-zinc-800/70 text-zinc-400 border-zinc-700/60 hover:text-emerald-400 hover:border-emerald-500/30'
+                  }`}
+                >
+                  <Check className="w-3 h-3 stroke-[2.5]" />
+                  <span>{selectedTask.status === 'completed' ? 'Concluída' : 'Concluir'}</span>
+                </button>
+              )}
+
+              {/* Botão Excluir Tarefa (apenas proprietário) */}
+              {isOwner && (
+                <button
+                  type="button"
+                  aria-label="Excluir tarefa"
+                  onClick={() => {
+                    void NativeBridge.hapticLightImpact();
+                    onDeleteTask(selectedTask);
+                  }}
+                  className="p-1.5 rounded-lg border border-zinc-700/60 bg-zinc-800/70 text-zinc-400 hover:text-red-400 hover:bg-red-500/15 hover:border-red-500/30 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -791,6 +861,26 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
 
           {/* Corpo do Detalhe com Scroll Nativo */}
           <div className="flex-1 native-scroll-container p-4 space-y-4 pb-[max(2rem,calc(var(--safe-bottom,0px)+1.5rem))]">
+            {/* Banner de Compartilhamento / Somente Leitura */}
+            {selectedTask.sharedVia && (
+              <div className="p-2.5 rounded-xl bg-zinc-950/80 border border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0 text-xs text-zinc-300">
+                  <Users className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span className="truncate">
+                    Compartilhada por{' '}
+                    <strong className="text-zinc-100">
+                      {selectedTask.ownerEmail ?? 'outro usuário'}
+                    </strong>
+                  </span>
+                </div>
+                <ShareBadge
+                  size="xs"
+                  variant={isReadOnly ? 'readonly' : 'editor'}
+                  label={isReadOnly ? 'Somente leitura' : 'Editor'}
+                />
+              </div>
+            )}
+
             {/* Título Editável + Notas */}
             <div>
               <textarea
@@ -802,6 +892,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                   }
                 }}
                 rows={1}
+                readOnly={isReadOnly}
                 value={draftTitle}
                 onInput={(e) => {
                   const target = e.currentTarget;
@@ -809,6 +900,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                   target.style.height = `${Math.max(target.scrollHeight, 40)}px`;
                 }}
                 onChange={(e) => {
+                  if (isReadOnly) return;
                   setDraftTitle(e.target.value);
                   draftTitleRef.current = e.target.value;
                   scheduleDebouncedSave();
@@ -834,7 +926,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
 
                   <div className="flex items-center gap-1.5">
                     {/* Alternar Visualizar / Editar */}
-                    {draftDescription.trim().length > 0 && (
+                    {!isReadOnly && draftDescription.trim().length > 0 && (
                       <button
                         type="button"
                         onClick={() => setIsPreviewMode((v) => !v)}
@@ -843,7 +935,6 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                             ? 'bg-indigo-600/20 text-indigo-300 border-indigo-500/40'
                             : 'bg-zinc-800/60 text-zinc-400 border-zinc-700/60 hover:text-zinc-200'
                         }`}
-                        title={isPreviewMode ? 'Editar Markdown' : 'Visualizar formatado'}
                       >
                         {isPreviewMode ? <Edit3 className="w-2.5 h-2.5" /> : <Eye className="w-2.5 h-2.5" />}
                         <span>{isPreviewMode ? 'Editar' : 'Ver'}</span>
@@ -858,7 +949,6 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                         setIsExpandedModalOpen(true);
                       }}
                       className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-300 border border-indigo-500/30 flex items-center gap-1 transition-colors"
-                      title="Expandir editor em tela cheia"
                     >
                       <Maximize2 className="w-2.5 h-2.5" />
                       <span>Expandir</span>
@@ -867,7 +957,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                 </div>
 
                 {/* Barra de Ferramentas de Criação de Listas (apenas no modo de edição) */}
-                {!isPreviewMode && (
+                {!effectivePreviewMode && (
                   <div className="flex items-center gap-1 mb-1.5 p-1 rounded-lg bg-zinc-950/40 border border-zinc-800/80">
                     <button
                       type="button"
@@ -912,14 +1002,20 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                 )}
 
                 {/* Área de Texto ou Pré-visualização com Listas */}
-                {isPreviewMode ? (
+                {effectivePreviewMode ? (
                   (cleanDescription.trim().length > 0 || attachedImages.length === 0) && (
                     <div
-                      onDoubleClick={() => setIsPreviewMode(false)}
-                      title="Duplo clique para editar"
-                      className="w-full bg-zinc-950/70 border border-zinc-800 rounded-xl p-3 text-xs text-zinc-200 overflow-y-auto cursor-pointer min-h-[60px] max-h-[220px]"
+                      onDoubleClick={() => {
+                        if (!isReadOnly) setIsPreviewMode(false);
+                      }}
+                      className={`w-full bg-zinc-950/70 border border-zinc-800 rounded-xl p-3 text-xs text-zinc-200 overflow-y-auto min-h-[60px] max-h-[220px] ${
+                        isReadOnly ? '' : 'cursor-pointer'
+                      }`}
                     >
-                      {renderMarkdownPreview(cleanDescription, toggleChecklistLine)}
+                      {renderMarkdownPreview(
+                        cleanDescription,
+                        isReadOnly ? undefined : toggleChecklistLine
+                      )}
                     </div>
                   )
                 ) : (
@@ -946,124 +1042,142 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                 {/* Galeria de Imagens & Anexos (estável e única) */}
                 <TaskImageGallery
                   images={attachedImages}
-                  onRemoveImage={handleRemoveImage}
+                  onRemoveImage={isReadOnly ? undefined : handleRemoveImage}
+                  readOnly={isReadOnly}
                 />
               </div>
             </div>
 
-            {/* Lista / Destino GTD usando CustomSelect */}
+            {/* Lista / Destino GTD usando CustomSelect (somente proprietário pode mover entre listas) */}
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
                 Lista / Destino GTD
               </label>
-              <CustomSelect<string>
-                value={draftListId}
-                options={listSelectOptions}
-                onChange={(nextListId) => {
-                  setDraftListId(nextListId);
-                  draftListIdRef.current = nextListId;
-                  saveImmediate({ listId: nextListId });
-                }}
-              />
+              {isOwner ? (
+                <CustomSelect<string>
+                  value={draftListId}
+                  options={listSelectOptions}
+                  onChange={(nextListId) => {
+                    setDraftListId(nextListId);
+                    draftListIdRef.current = nextListId;
+                    saveImmediate({ listId: nextListId });
+                  }}
+                />
+              ) : (
+                <div className="px-3 py-2.5 rounded-xl bg-zinc-950/60 border border-zinc-800/80 text-xs text-zinc-300 flex items-center justify-between gap-2">
+                  <span className="truncate">{headerListLabel}</span>
+                  <span className="text-[10px] text-zinc-500 shrink-0">
+                    Gerenciado pelo dono
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Data de Vencimento / Evento usando CustomDatePicker */}
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
-                Data Agendada / Calendário
-              </label>
-              <CustomDatePicker
-                value={draftDueDate}
-                onChange={(nextDueDate) => {
-                  setDraftDueDate(nextDueDate);
-                  draftDueDateRef.current = nextDueDate;
-                  saveImmediate({ dueDate: nextDueDate });
-                }}
-              />
-            </div>
+            {/* Campos editáveis (bloqueados quando somente leitura) */}
+            <div className={isReadOnly ? 'opacity-60 pointer-events-none space-y-4' : 'space-y-4'}>
+              {/* Data de Vencimento / Evento usando CustomDatePicker */}
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+                  Data Agendada / Calendário
+                </label>
+                <CustomDatePicker
+                  value={draftDueDate}
+                  onChange={(nextDueDate) => {
+                    if (isReadOnly) return;
+                    setDraftDueDate(nextDueDate);
+                    draftDueDateRef.current = nextDueDate;
+                    saveImmediate({ dueDate: nextDueDate });
+                  }}
+                />
+              </div>
 
-            {/* Repetições usando CustomRecurrencePicker */}
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
-                Repetição & Recorrência
-              </label>
-              <CustomRecurrencePicker
-                recurrenceRule={draftRecurrenceRule}
-                recurrenceMode={draftRecurrenceMode}
-                onChange={({ recurrenceRule, recurrenceMode }) => {
-                  setDraftRecurrenceRule(recurrenceRule);
-                  draftRecurrenceRuleRef.current = recurrenceRule;
-                  setDraftRecurrenceMode(recurrenceMode);
-                  draftRecurrenceModeRef.current = recurrenceMode;
-                  let newDue = draftDueDate;
-                  if (recurrenceRule && draftDueDate === null) {
-                    newDue = Date.now();
-                    setDraftDueDate(newDue);
-                    draftDueDateRef.current = newDue;
-                  }
-                  saveImmediate({
-                    recurrenceRule,
-                    recurrenceMode,
-                    dueDate: newDue,
-                  });
-                }}
-              />
-            </div>
+              {/* Repetições usando CustomRecurrencePicker */}
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+                  Repetição & Recorrência
+                </label>
+                <CustomRecurrencePicker
+                  recurrenceRule={draftRecurrenceRule}
+                  recurrenceMode={draftRecurrenceMode}
+                  onChange={({ recurrenceRule, recurrenceMode }) => {
+                    if (isReadOnly) return;
+                    setDraftRecurrenceRule(recurrenceRule);
+                    draftRecurrenceRuleRef.current = recurrenceRule;
+                    setDraftRecurrenceMode(recurrenceMode);
+                    draftRecurrenceModeRef.current = recurrenceMode;
+                    let newDue = draftDueDate;
+                    if (recurrenceRule && draftDueDate === null) {
+                      newDue = Date.now();
+                      setDraftDueDate(newDue);
+                      draftDueDateRef.current = newDue;
+                    }
+                    saveImmediate({
+                      recurrenceRule,
+                      recurrenceMode,
+                      dueDate: newDue,
+                    });
+                  }}
+                />
+              </div>
 
-            {/* Lembretes com Antecedência usando CustomReminderPicker */}
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5 flex items-center gap-1.5">
-                <Bell className="w-3.5 h-3.5 text-amber-400" />
-                Lembretes & Notificações
-              </label>
-              <CustomReminderPicker
-                dueDate={draftDueDate}
-                reminders={draftReminders}
-                onChange={(nextReminders) => {
-                  setDraftReminders(nextReminders);
-                  draftRemindersRef.current = nextReminders;
-                  if (draftDueDateRef.current === null) {
+              {/* Lembretes com Antecedência usando CustomReminderPicker */}
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5 flex items-center gap-1.5">
+                  <Bell className="w-3.5 h-3.5 text-amber-400" />
+                  Lembretes & Notificações
+                </label>
+                <CustomReminderPicker
+                  dueDate={draftDueDate}
+                  reminders={draftReminders}
+                  onChange={(nextReminders) => {
+                    if (isReadOnly) return;
+                    setDraftReminders(nextReminders);
+                    draftRemindersRef.current = nextReminders;
+                    if (draftDueDateRef.current === null) {
+                      const now = Date.now();
+                      setDraftDueDate(now);
+                      draftDueDateRef.current = now;
+                      saveImmediate({ dueDate: now, reminders: nextReminders });
+                    } else {
+                      saveImmediate({ reminders: nextReminders });
+                    }
+                  }}
+                  onSetDueDateDefault={() => {
+                    if (isReadOnly) return;
                     const now = Date.now();
                     setDraftDueDate(now);
                     draftDueDateRef.current = now;
-                    saveImmediate({ dueDate: now, reminders: nextReminders });
-                  } else {
-                    saveImmediate({ reminders: nextReminders });
-                  }
-                }}
-                onSetDueDateDefault={() => {
-                  const now = Date.now();
-                  setDraftDueDate(now);
-                  draftDueDateRef.current = now;
-                  saveImmediate({ dueDate: now });
-                }}
-              />
-            </div>
+                    saveImmediate({ dueDate: now });
+                  }}
+                />
+              </div>
 
-            {/* Seletor de Prioridade com Haptics */}
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
-                Prioridade (TickTick Color)
-              </label>
-              <div className="grid grid-cols-4 gap-1.5">
-                {([0, 1, 2, 3] as TaskPriority[]).map((p) => {
-                  const meta = getPriorityMeta(p);
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => handlePriorityChange(p)}
-                      className={`py-1.5 px-2 rounded-lg text-xs font-medium border flex items-center justify-center gap-1.5 transition-all ${
-                        draftPriority === p
-                          ? meta.badgeClass
-                          : 'border-zinc-800 bg-zinc-950/50 text-zinc-400'
-                      }`}
-                    >
-                      <span className={`w-2 h-2 rounded-full ${meta.dotClass}`} />
-                      <span>{meta.label}</span>
-                    </button>
-                  );
-                })}
+              {/* Seletor de Prioridade com Haptics */}
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+                  Prioridade (TickTick Color)
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {([0, 1, 2, 3] as TaskPriority[]).map((p) => {
+                    const meta = getPriorityMeta(p);
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        disabled={isReadOnly}
+                        onClick={() => handlePriorityChange(p)}
+                        className={`py-1.5 px-2 rounded-lg text-xs font-medium border flex items-center justify-center gap-1.5 transition-all ${
+                          draftPriority === p
+                            ? meta.badgeClass
+                            : 'border-zinc-800 bg-zinc-950/50 text-zinc-400'
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${meta.dotClass}`} />
+                        <span>{meta.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
         </div>
@@ -1093,18 +1207,20 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
 
             <div className="flex items-center gap-2">
               {/* Alternar Visualização / Edição Markdown */}
-              <button
-                type="button"
-                onClick={() => setIsPreviewMode((prev) => !prev)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border transition-colors ${
-                  isPreviewMode
-                    ? 'bg-indigo-600/20 text-indigo-300 border-indigo-500/40'
-                    : 'bg-zinc-800/80 text-zinc-300 border-zinc-700/60 hover:text-white'
-                }`}
-              >
-                {isPreviewMode ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                <span>{isPreviewMode ? 'Editar' : 'Visualizar'}</span>
-              </button>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => setIsPreviewMode((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border transition-colors ${
+                    isPreviewMode
+                      ? 'bg-indigo-600/20 text-indigo-300 border-indigo-500/40'
+                      : 'bg-zinc-800/80 text-zinc-300 border-zinc-700/60 hover:text-white'
+                  }`}
+                >
+                  {isPreviewMode ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{isPreviewMode ? 'Editar' : 'Visualizar'}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1118,7 +1234,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
           </div>
 
           {/* Barra de Ferramentas com Criadores de Listas (apenas em modo de edição) */}
-          {!isPreviewMode && (
+          {!effectivePreviewMode && (
             <div className="flex items-center justify-between px-4 py-2 border-b border-zinc-800/80 bg-zinc-950/40 gap-2">
               <div className="flex items-center gap-1.5">
                 <button
@@ -1170,14 +1286,20 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
 
           {/* Corpo do Editor Expandido: Edição vs Pré-visualização */}
           <div className="flex-1 p-5 overflow-y-auto native-scroll-container bg-zinc-950/20 flex flex-col">
-            {isPreviewMode ? (
+            {effectivePreviewMode ? (
               (cleanDescription.trim().length > 0 || attachedImages.length === 0) && (
                 <div
-                  onDoubleClick={() => setIsPreviewMode(false)}
-                  title="Duplo clique para editar"
-                  className="max-w-none text-zinc-200 cursor-pointer flex-1"
+                  onDoubleClick={() => {
+                    if (!isReadOnly) setIsPreviewMode(false);
+                  }}
+                  className={`max-w-none text-zinc-200 flex-1 ${
+                    isReadOnly ? '' : 'cursor-pointer'
+                  }`}
                 >
-                  {renderMarkdownPreview(cleanDescription, toggleChecklistLine)}
+                  {renderMarkdownPreview(
+                    cleanDescription,
+                    isReadOnly ? undefined : toggleChecklistLine
+                  )}
                 </div>
               )
             ) : (
@@ -1203,7 +1325,8 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
             {/* Galeria de Imagens e Anexos (estável e fora do duplo clique) */}
             <TaskImageGallery
               images={attachedImages}
-              onRemoveImage={handleRemoveImage}
+              onRemoveImage={isReadOnly ? undefined : handleRemoveImage}
+              readOnly={isReadOnly}
             />
           </div>
 

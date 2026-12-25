@@ -5,14 +5,15 @@ import {
   FileText,
   FolderKanban,
   Plus,
+  Settings,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { NativeBridge } from '../../lib/native';
 import { SMART_VIEW_ITEMS } from '../../constants/priority';
 import { SyncStatusButton } from '../molecules/SyncStatusButton';
 import { FolderListItem } from '../molecules/FolderListItem';
-import { BuildInfo } from '../atoms/BuildInfo';
 import type { UIList } from '../../types/task';
 import type { UINoteFolder } from '../../types/note';
 import type { AppNavigationMode } from './Sidebar';
@@ -40,8 +41,12 @@ interface MobileDrawerProps {
   isProjectsCollapsed?: boolean;
   onToggleProjectsCollapsed?: () => void;
   getTaskCountForView: (viewId: string) => number;
+  pendingInvitationsCount?: number;
   onMoveNoteToFolder?: (noteId: string, folderId: string | null) => void;
   onMoveFolderToFolder?: (folderId: string, targetParentId: string | null) => void;
+  userEmail?: string;
+  mustChangePassword?: boolean;
+  onOpenSettings: () => void;
 }
 
 export const MobileDrawer: React.FC<MobileDrawerProps> = ({
@@ -67,10 +72,16 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
   isProjectsCollapsed = false,
   onToggleProjectsCollapsed,
   getTaskCountForView,
+  pendingInvitationsCount = 0,
   onMoveNoteToFolder,
   onMoveFolderToFolder,
+  userEmail,
+  mustChangePassword = false,
+  onOpenSettings,
 }) => {
-  const customProjects = lists.filter((l) => !l.isGtdSystem);
+  const ownProjects = lists.filter((l) => !l.isGtdSystem && !l.isSharedWithMe);
+  const sharedProjects = lists.filter((l) => !l.isGtdSystem && Boolean(l.isSharedWithMe));
+  const customProjects = [...ownProjects, ...sharedProjects];
 
   // Organiza pastas em árvore hierárquica (pastas seguidas de suas subpastas)
   const hierarchicalFolders = useMemo(() => {
@@ -186,6 +197,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
                 const Icon = item.icon;
                 const isActive = activeView === item.id;
                 const count = getTaskCountForView(item.id);
+                const hasInvites = item.id === 'shared' && pendingInvitationsCount > 0;
 
                 return (
                   <button
@@ -205,7 +217,13 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
                     <Icon className={`w-4 h-4 shrink-0 ${item.color}`} />
                     <span className="truncate flex-1 text-left">{item.label}</span>
                     {count > 0 && (
-                      <span className="text-[11px] text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                          hasInvites
+                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/35'
+                            : 'text-zinc-400 bg-zinc-800/80'
+                        }`}
+                      >
                         {count}
                       </span>
                     )}
@@ -271,7 +289,50 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
 
               {!isProjectsCollapsed && (
                 <>
-                  {customProjects.map((project) => {
+                  {ownProjects.map((project) => {
+                    const count = getTaskCountForView(project.id);
+                    const isShared = (project.shareCount ?? 0) > 0;
+                    return (
+                      <button
+                        key={project.id}
+                        type="button"
+                        onClick={() => {
+                          void NativeBridge.hapticLightImpact();
+                          onSelectView(project.id);
+                          onClose();
+                        }}
+                        className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
+                          activeView === project.id
+                            ? 'bg-zinc-800 text-zinc-100'
+                            : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+                        }`}
+                      >
+                        <FolderKanban
+                          className="w-4 h-4 shrink-0"
+                          style={{ color: project.color }}
+                        />
+                        <span className="truncate flex-1 text-left">{project.name}</span>
+                        {isShared && (
+                          <Users className="w-3 h-3 text-cyan-400 shrink-0" />
+                        )}
+                        {count > 0 && (
+                          <span className="text-[11px] text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
+                            {count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+
+                  {sharedProjects.length > 0 && (
+                    <div className="pt-2 pb-1 px-3">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-cyan-400/80">
+                        Compartilhadas comigo ({sharedProjects.length})
+                      </span>
+                    </div>
+                  )}
+
+                  {sharedProjects.map((project) => {
                     const count = getTaskCountForView(project.id);
                     return (
                       <button
@@ -293,6 +354,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
                           style={{ color: project.color }}
                         />
                         <span className="truncate flex-1 text-left">{project.name}</span>
+                        <Users className="w-3 h-3 text-cyan-400 shrink-0" />
                         {count > 0 && (
                           <span className="text-[11px] text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
                             {count}
@@ -420,15 +482,44 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
           )}
         </nav>
 
-        {/* Status do Turso Embedded Replica */}
+        {/* Configurações, Conta e Status de Sincronização */}
         <div className="p-3 border-t border-zinc-800/80 flex flex-col gap-2">
+          <button
+            type="button"
+            aria-label="Configurações da Conta"
+            onClick={() => {
+              void NativeBridge.hapticLightImpact();
+              onOpenSettings();
+              onClose();
+            }}
+            className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition-colors ${
+              activeView === 'settings'
+                ? 'bg-zinc-800 text-zinc-100'
+                : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+            }`}
+          >
+            <span className="relative shrink-0">
+              <Settings className="w-4 h-4" />
+              {mustChangePassword && (
+                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-zinc-950" />
+              )}
+            </span>
+            <div className="min-w-0 flex-1 text-left">
+              <div className="truncate leading-tight">Configurações</div>
+              {userEmail && (
+                <div className="text-[10px] text-zinc-500 truncate leading-tight mt-0.5">
+                  {userEmail}
+                </div>
+              )}
+            </div>
+          </button>
+
           <SyncStatusButton
             syncState={syncState}
             pendingCount={pendingCount}
             showLabel={true}
             onClick={onSync}
           />
-          <BuildInfo className="text-center px-1" />
         </div>
       </aside>
     </>
