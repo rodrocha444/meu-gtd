@@ -1,26 +1,27 @@
 # AGENTS.md — Meu GTD (TickTick Core + GTD)
 
-Guia conciso de contexto e regras de negócio para agentes de IA e desenvolvedores. Otimizado para baixo consumo de tokens.
+Guia conciso de contexto, arquitetura e regras de negócio para agentes de IA e desenvolvedores. Otimizado para baixo consumo de tokens.
 
 ---
 
 ## 1. Escopo & Não-Escopo
 
-- **Propósito:** Núcleo de gerenciamento de tarefas inspirado no **TickTick** estruturado pelo método **GTD (Getting Things Done)**.
+- **Propósito:** Aplicativo offline-first de gerenciamento de tarefas inspirado no **TickTick** e estruturado pelo método **GTD (Getting Things Done)**, com módulo dedicado de **Anotações em pastas hierárquicas**, **Projetos**, **Calendário**, **Lembretes** e **Compartilhamento colaborativo**.
 - **FORA DE ESCOPO (Proibido adicionar):**
   - ❌ Pomodoro
   - ❌ Rastreador de hábitos
-  - ❌ Bloco de notas soltas
   - ❌ Matriz de Eisenhower
 
 ---
 
-## 2. Stack Tecnológica
+## 2. Stack, Arquitetura & Persistência
 
-- **Frontend:** React 18 + Vite 6 + Tailwind CSS v4 + TypeScript (Strict Mode).
-- **Mobile/Cross-Platform:** Capacitor 6 (iOS, Android, PWA/Web).
-- **Dados & Offline-First:** Drizzle ORM + Turso (`@libsql/client`).
-  - *Arquitetura:* Leitura/escrita primária em SQLite local (Embedded Replicas) com sincronização em background no Turso Cloud (0ms UI latency).
+- **Frontend:** React 18, TypeScript (`strict: true`), Vite 6, Tailwind CSS 4, Lucide Icons, PWA (`vite-plugin-pwa`).
+- **Mobile Nativo:** Capacitor 6 (iOS/Android) — Haptics, Keyboard, StatusBar e Local Notifications (`src/lib/native.ts`, `src/lib/notifications.ts`).
+- **Backend & Banco:** Cloudflare Workers (`worker/`) + Cloudflare D1 (SQLite) com schema Drizzle ORM (`src/db/schema.ts`) e migrações SQL em `migrations/`.
+- **Autenticação:** Multi-usuário por e-mail/senha com sessão via Bearer Token (`worker/auth.ts`, `src/lib/auth.ts`, `AuthScreen`).
+- **Offline-First & Sync:** Fila local de mutações (`src/db/syncQueue.ts`) com sincronização e reconciliação **Last-Write-Wins (LWW)** via `/api/sync/pull` e `/api/sync/push` (`src/db/syncManager.ts`, `worker/sync.ts`).
+- **Imagens:** Anexos de tarefas e notas são comprimidos no cliente para **Base64 WebP** (`src/utils/imageUpload.ts`).
 
 ---
 
@@ -31,20 +32,13 @@ Guia conciso de contexto e regras de negócio para agentes de IA e desenvolvedor
    - `-webkit-touch-callout: none;` e `-webkit-tap-highlight-color: transparent;`.
    - `overscroll-behavior-y: none;` no root (scroll elástico travado; permitir apenas em containers `.native-scroll-container`).
    - Menu de contexto bloqueado no Web (`onContextMenu={(e) => e.preventDefault()}`).
-2. **Viewport & Safe Areas:**
-   - Respeitar `env(safe-area-inset-top|bottom|left|right)`.
-   - `@capacitor/keyboard`: animação fluida da barra de captura via variável CSS `--keyboard-height`.
-   - `@capacitor/status-bar`: tema dark translúcido.
-3. **Feedback Tátil & Layout:**
-   - `@capacitor/haptics`: `ImpactStyle.Medium` ao concluir tarefas; haptic leve em swipes e troca de prioridade.
-   - *Bottom Sheet* deslizante no mobile; *Sidebar* retrátil no desktop.
-4. **Componentes 100% Personalizáveis (Proibido Componentes Legados da Web):**
+2. **Componentes 100% Personalizáveis (Proibido Componentes Legados da Web):**
    - ❌ **Proibido usar controles nativos legados do browser:** `<select>`, `<option>`, `<input type="date">`, `<input type="time">`, `<input type="color">`, `<input type="number">` com spinners nativos, `alert()`, `confirm()`, `prompt()` ou tooltips nativos via atributo `title`.
-   - ✅ **Obrigatório usar componentes customizados (`src/components/ui/CustomControls.tsx`):** `CustomSelect`, `CustomSegmentedControl`, `CustomDatePicker` (mini-calendário próprio), `CustomRecurrencePicker`, steppers customizados e sheets/popovers próprios estilizados no tema dark nativo.
+   - ✅ **Obrigatório usar componentes customizados (`src/components/ui/`):** `CustomSelect`, `CustomSegmentedControl`, `CustomNumberStepper`, `CustomDatePicker`, `CustomTimePicker`, `CustomRecurrencePicker`, `CustomReminderPicker` (em `CustomControls.tsx`) e modais/sheets próprios (`ConfirmModal`, `NewProjectModal`, `NewFolderModal`, `DatabaseErrorModal`) no tema dark nativo.
 
 ---
 
-## 3.5. Arquitetura de Componentes — Atomic Design ⚛️
+## 4. Arquitetura de Componentes — Atomic Design ⚛️
 
 **Regra fundamental: reutilizar antes de recriar.** Antes de criar qualquer componente novo, verifique se já existe um equivalente ou se um existente pode ser estendido via props.
 
@@ -59,70 +53,91 @@ src/components/
 └── ui/             # Controles customizados globais (CustomControls, modais, etc.)
 ```
 
-### Definição das Camadas
+### Definição das Camadas (Exemplos Reais do Projeto)
 
-| Camada | O que é | Exemplos |
-|---|---|---|
-| **Atom** | Elemento UI indivisível, sem lógica de negócio. Aceita apenas props primitivas. | `Checkbox`, `Badge`, `Icon`, `PriorityDot`, `Button`, `Avatar` |
-| **Molecule** | Composição de átomos com lógica de apresentação simples. | `TaskRow`, `DateBadge`, `SwipeableRow`, `EmptyState` |
-| **Organism** | Seção autônoma com acesso a estado/contexto e lógica de negócio. | `TaskList`, `QuickCaptureBar`, `Sidebar`, `CalendarGrid`, `TaskDetailSheet` |
-| **Template** | Esqueleto de página (layout puro, sem dados). | `AppShell`, `MobileLayout`, `DesktopLayout` |
-| **UI (global)** | Controles de formulário customizados reutilizáveis em qualquer camada. | `CustomSelect`, `CustomDatePicker`, `CustomRecurrencePicker`, `BottomSheet` |
+| Camada          | O que é                                                                         | Exemplos atuais                                                                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Atom**        | Elemento UI indivisível, sem lógica de negócio. Aceita apenas props primitivas. | `PriorityCheckbox`, `DateBadge`, `RecurrenceBadge`, `ReminderBadge`, `ShareBadge`, `NoteFolderBadge`, `EmptyState`, `SheetHandle`, `BuildInfo`                  |
+| **Molecule**    | Composição de átomos com lógica de apresentação simples.                        | `TaskRow`, `SwipeableTaskRow`, `SubtaskItem`, `TaskMetaBadges`, `CompletedTasksSection`, `FutureTasksSection`, `NoteCard`, `ProjectCard`, `FolderListItem`, `FolderTile`, `RichMarkdownRenderer`, `SyncStatusButton`, `ShareMemberRow`, `ShareInvitationCard`, `TaskImageGallery`, `ImageViewerModal`, `NLPPreviewPills`, `PasswordInput` |
+| **Organism**    | Seção autônoma com acesso a estado/contexto e lógica de negócio.                | `TaskList`, `QuickCaptureBar`, `Sidebar`, `MobileDrawer`, `MainHeader`, `TaskDetailSheet`, `CalendarGrid`, `CalendarDayPanel`, `ProjectsHub`, `NotesView`, `NoteEditorSheet`, `SharedView`, `ShareModal`, `TrashView`, `SettingsView`, `AuthScreen` |
+| **Template**    | Esqueleto de página (layout puro, sem dados).                                   | Layouts estruturais em `src/components/templates/`                                                                                                               |
+| **UI (global)** | Controles de formulário e modais reutilizáveis em qualquer camada.              | `CustomControls.tsx`, `ConfirmModal`, `NewProjectModal`, `NewFolderModal`, `DatabaseErrorModal`                                                                  |
 
 ### Regras de Criação
 
 1. **Antes de criar** → busque em `atoms/`, `molecules/`, `organisms/` e `ui/`.
-2. **Atomic flow:** Átomos **não** importam Moléculas nem Organismos. Moléculas **não** importam Organismos. Dependência sempre **de baixo para cima** (atoms → molecules → organisms → templates).
+2. **Atomic flow:** Átomos **não** importam Moléculas nem Organismos. Moléculas **não** importam Organismos. Dependência sempre **de baixo para cima** (`atoms` → `molecules` → `organisms` → `templates`).
 3. **Props sobre duplicação:** Se um componente existente precisa de uma variação pequena, adicione uma prop (`variant`, `size`, `color`) em vez de criar um novo arquivo.
 4. **Um arquivo por componente:** Cada componente tem seu próprio arquivo nomeado em PascalCase igual ao nome do componente exportado.
 5. **Sem lógica de negócio em átomos/moléculas:** Acesso a banco, hooks de dados e chamadas de serviço ficam exclusivamente em Organismos ou acima.
-6. **Quebrar arquivos grandes:** Componentes com mais de ~150 linhas ou que misturam responsabilidades devem ser refatorados, extraindo sub-componentes na camada correta.
-
----
-
-## 4. Modelagem de Dados (`src/db/schema.ts`)
-
-- **`lists`**: `id`, `name`, `color`, `icon`, `is_gtd_system` (boolean), `sort_order`, `created_at`.
-  - *Listas GTD fixas:* `inbox`, `next_actions`, `someday`.
-- **`tasks`**:
-  - `status`: `'pending' | 'completed'`.
-  - `priority`: `0` (Nenhuma), `1` (Baixa), `2` (Média), `3` (Alta).
-  - `parent_task_id`: Self-reference para subtarefas/checklists.
-  - `is_pinned`, `due_date`, `recurrence_rule` (RRule RFC 5545), `recurrence_mode` (`'fixed' | 'after_completion'`), `list_id`, `completed_at`.
 
 ---
 
 ## 5. Regras de Negócio & Funcionalidades Core
 
 ### 5.1. Quick Capture & NLP Parser (`src/utils/nlpParser.ts`)
-- **Prioridade:** `!1`, `!2`, `!3`, `!baixa`, `!media`, `!alta`, `!urgente`.
+
+- **Prioridade:** `!0`/`!nenhuma`, `!1`/`!baixa`/`!low`, `!2`/`!media`/`!média`, `!3`/`!alta`/`!urgente`/`!high`.
 - **Lista:** `~lista` ou `~"Nome da Lista"` (default: `inbox`).
 - **Datas (PT-BR):** `hoje`, `amanhã`, `depois de amanhã`, `próxima semana`, dias da semana (`segunda`..`domingo`), offsets (`+3d`) e `dd/mm`. Extrai e remove da string do título.
-- **Recorrência (PT-BR):** `todo dia`, `toda semana`, `todo mês`, `todo ano` / `anual`, `a cada N dias|semanas|meses|anos`, e modificador `após concluir`.
+- **Recorrência (PT-BR):** `todo dia`/`diariamente`, `toda semana`/`semanal`, `todo mês`/`mensal`, `todo ano`/`anual`, `a cada N dias|semanas|meses|anos`, e modificador `após concluir`.
+- **Lembretes (PT-BR):** `lembrar no dia [às HH:mm]`, `lembrar N dias antes [às HH:mm]`, `lembrete:Nd` (horário padrão `09:00`).
 
-### 5.2. Smart Views GTD & Calendário
-- **Inbox:** Entrada não-processada.
-- **Hoje:** Vencimento `<= hoje 23:59`.
-- **Próximos Dias:** Vencimento nos dias seguintes (`> hoje 23:59`, excluindo o dia atual).
-- **Calendário (`calendar`):** Visualização em grade Mensal ou Semanal com tarefas agendadas, eventos/aniversários e projeção de ocorrências recorrentes.
-- **Ações Seguintes (Next Actions):** Lista especial focada em execução. Por padrão, exibe apenas tarefas imediatas (sem data ou com vencimento em até 10 dias). Tarefas com vencimento superior a 10 dias são agrupadas em uma seção interna contraída por padrão chamada **Ações Futuras**.
-- **Algum Dia (Someday/Maybe):** Ideias futuras sem compromisso ativo.
-- **Concluídas (`completed`):** Lista separada e histórico centralizado de tarefas concluídas, além de agrupamento em seção retrátil "Concluídas (N)" nas listas ativas.
+### 5.2. Modos de Navegação, Smart Views GTD & Calendário
+
+- **Dois modos principais (`appMode`):** `tasks` (Tarefas GTD) e `notes` (Anotações).
+- **Inbox (`inbox`):** Entrada não-processada.
+- **Hoje (`today`):** Vencimento `<= hoje 23:59`.
+- **Próximos Dias (`next_days`):** Vencimento nos dias seguintes (`> hoje 23:59`, excluindo o dia atual).
+- **Calendário (`calendar`):** Grade Mensal ou Semanal com tarefas agendadas, eventos/aniversários e projeção de ocorrências recorrentes `fixed`.
+- **Ações Seguintes (`next_actions`):** Exibe tarefas imediatas (sem data ou vencimento em até 10 dias). Tarefas com vencimento superior a 10 dias ficam agrupadas na seção interna retrátil **Ações Futuras**.
+- **Algum Dia (`someday`):** Ideias futuras sem compromisso ativo.
+- **Projetos (`projects` / listas customizadas):** Hub de projetos (`ProjectsHub`) e listas personalizadas com cor e ícone.
+- **Compartilhadas (`shared`):** Convites pendentes e listas/tarefas compartilhadas com o usuário.
+- **Concluídas (`completed`):** Histórico centralizado de tarefas concluídas, além da seção retrátil "Concluídas (N)" nas listas ativas.
+- **Lixeira (`trash`):** Tarefas e notas removidas (soft-delete) com restauração e exclusão definitiva.
+- **Configurações (`settings`):** Conta, troca de senha, sincronização e preferências.
 
 ### 5.3. Sistema de Repetições (`src/utils/recurrence.ts`)
+
 - **Recorrência Padrão (`fixed` / Por Data Fixa):** Calcula a próxima ocorrência a partir do `due_date` original (ideal para aniversários anuais, contas mensais, eventos fixos).
-- **Recorrência por Dia de Conclusão (`after_completion` / Após Concluir):** Calcula a próxima ocorrência somando o intervalo a partir da data em que a tarefa foi efetivamente concluída (`completed_at`).
+- **Recorrência por Dia de Conclusão (`after_completion` / Após Concluir):** Calcula a próxima ocorrência somando o intervalo a partir de `completed_at`.
 - Ao concluir uma tarefa recorrente, a ocorrência atual é concluída e a próxima ocorrência pendente é gerada automaticamente na nova data calculada.
 
-### 5.4. Interações & TickTick Feel
+### 5.4. Lembretes & Notificações (`src/utils/reminder.ts`, `src/lib/notifications.ts`)
+
+- Tarefas suportam múltiplos lembretes (`TaskReminder`: `offsetDays` + `time` em `"HH:mm"`, padrão `"09:00"`).
+- Agendamento local no mobile via `@capacitor/local-notifications`.
+
+### 5.5. Subtarefas, Fixação & Anexos
+
+- Tarefas suportam hierarquia de subtarefas (`parentTaskId`), fixação no topo (`isPinned`), descrição em Markdown e galeria de imagens (`TaskImageGallery`, `ImageViewerModal`).
+
+### 5.6. Anotações (`NotesView`, `NoteEditorSheet`)
+
+- Organização em **pastas hierárquicas** (`note_folders` com `parentId`, drag-and-drop de notas e subpastas).
+- Editor com barra de formatação Markdown (`NoteFormattingToolbar`, `RichMarkdownRenderer`), suporte a imagens redimensionáveis (`ImageResizeOverlay`), fixação (`isPinned`), cor e soft-delete para a Lixeira.
+
+### 5.7. Compartilhamento & Colaboração (`worker/sharing.ts`, `src/lib/sharing.ts`)
+
+- Compartilhamento de **listas/projetos** (`list_shares`) e **tarefas individuais** (`task_shares`) por e-mail.
+- Fluxo de convites (`status`: `'pending' | 'accepted'`) e permissões (`role`: `'editor' | 'viewer'`; acesso efetivo `ShareAccessRole`: `'owner' | 'editor' | 'viewer'`).
+
+### 5.8. Lixeira & Retenção (`src/utils/trash.ts`)
+
+- Exclusão suave (`deletedAt`) para tarefas e notas.
+- Retenção automática de **30 dias** (`TRASH_RETENTION_DAYS = 30`), com purga automática (`/api/sync/purge-trash`) ou esvaziamento manual (`/api/sync/empty-trash`).
+
+### 5.9. Interações & TickTick Feel
+
 - **Checkbox por Prioridade:**
   - `3 (Alta)`: Vermelho.
   - `2 (Média)`: Amarelo.
   - `1 (Baixa)`: Azul.
   - `0 (Nenhuma)`: Cinza.
 - **Gestos de Swipe (Mobile):**
-  - *Direita:* Concluir tarefa (com Haptics).
-  - *Esquerda:* Abrir modal/sheet de Triagem GTD (mover lista, alterar prioridade, data e recorrência).
+  - _Direita:_ Concluir tarefa (com Haptics).
+  - _Esquerda:_ Abrir sheet de Triagem GTD (mover lista, alterar prioridade, data, lembretes e recorrência).
 
 ---
 
@@ -138,9 +153,8 @@ src/components/
 - **Respostas Diretas e Sem Enrolação:**
   - Seja conciso e direto ao ponto, reportando o que foi alterado sem redundâncias.
 - **Tipagem & Integridade:**
-  - Mantenha `strict: true` e preserve tipagens de domínio (`TaskStatus`, `TaskPriority`, `RecurrenceMode`).
+  - Mantenha `strict: true` e preserve tipagens de domínio (`TaskStatus`, `TaskPriority`, `RecurrenceMode`, `ShareRole`, `ShareAccessRole`, `ShareStatus`, `ShareTargetType`).
   - Sempre utilize componentes customizados em vez de elementos nativos legados da web (`<select>`, `<input type="date">`, etc.).
-- **Atomic Design Obrigatório (seção 3.5):**
+- **Atomic Design Obrigatório (seção 4):**
   - Todo novo componente deve ser classificado na pasta correta (`atoms/`, `molecules/`, `organisms/`, `templates/`, `ui/`).
   - **Reutilizar antes de recriar:** busque componentes existentes e estenda via props.
-
