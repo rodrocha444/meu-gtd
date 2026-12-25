@@ -31,7 +31,7 @@ export const ShareBadge: React.FC<ShareBadgeProps> = ({
 }) => {
   const iconClass = size === 'xs' ? 'w-2.5 h-2.5 shrink-0' : 'w-3 h-3 shrink-0';
   const textClass =
-    size === 'xs' ? 'text-[10px] px-1.5 py-0.5' : 'text-[11px] px-1.5 py-0.5';
+    size === 'xs' ? 'text-2xs px-1.5 py-0.5' : 'text-xs px-1.5 py-0.5';
 
   const Icon =
     variant === 'readonly'

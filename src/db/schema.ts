@@ -14,6 +14,7 @@ import { relations, sql } from 'drizzle-orm';
 export type TaskStatus = 'pending' | 'completed';
 export type TaskPriority = 0 | 1 | 2 | 3; // 0: None, 1: Low, 2: Medium, 3: High
 export type RecurrenceMode = 'fixed' | 'after_completion';
+export type ProjectViewMode = 'list' | 'kanban';
 export type ShareRole = 'editor' | 'viewer';
 export type ShareAccessRole = 'owner' | ShareRole;
 export type ShareStatus = 'pending' | 'accepted';
@@ -75,6 +76,11 @@ export const lists = sqliteTable(
     isGtdSystem: integer('is_gtd_system', { mode: 'boolean' })
       .notNull()
       .default(false),
+    viewMode: text('view_mode', { enum: ['list', 'kanban'] })
+      .$type<ProjectViewMode>()
+      .notNull()
+      .default('list'),
+    kanbanColumns: text('kanban_columns'),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .notNull()
@@ -119,6 +125,7 @@ export const tasks = sqliteTable(
       .default('fixed'),
     reminders: text('reminders'),
     listId: text('list_id').notNull(),
+    kanbanColumnId: text('kanban_column_id'),
     parentTaskId: text('parent_task_id'),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })

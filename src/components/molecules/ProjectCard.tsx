@@ -1,13 +1,15 @@
 import React from 'react';
-import { Calendar, ChevronRight, Trash2, Users } from 'lucide-react';
-import type { ShareAccessRole } from '../../db/schema';
+import { Calendar, ChevronRight, Kanban, Trash2, Users } from 'lucide-react';
+import type { ProjectViewMode, ShareAccessRole } from '../../db/schema';
 import { NativeBridge } from '../../lib/native';
 import { ShareBadge } from '../atoms/ShareBadge';
+import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
 
 export interface ProjectStat {
   id: string;
   name: string;
   color: string;
+  viewMode?: ProjectViewMode;
   totalTasks: number;
   completedTasks: number;
   pendingTasks: number;
@@ -33,6 +35,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   onShare,
 }) => {
   const isOwner = !project.isSharedWithMe;
+  const isShared = Boolean(project.isSharedWithMe || (project.shareCount ?? 0) > 0);
   const formattedDate = React.useMemo(() => {
     const d = new Date(project.createdAt);
     if (isNaN(d.getTime())) return 'Data não disponível';
@@ -42,6 +45,34 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
       year: 'numeric',
     });
   }, [project.createdAt]);
+
+  const menuItems = React.useMemo<DropdownMenuItem[]>(() => {
+    const items: DropdownMenuItem[] = [];
+    if (onShare) {
+      items.push({
+        id: 'share',
+        label: project.isSharedWithMe
+          ? 'Membros'
+          : (project.shareCount ?? 0) > 0
+          ? `Compartilhar (${project.shareCount})`
+          : 'Compartilhar',
+        icon: <Users className="w-4 h-4" />,
+        variant: isShared ? 'accent' : 'default',
+        onSelect: () => onShare(project),
+      });
+    }
+    if (isOwner) {
+      items.push({
+        id: 'delete',
+        label: 'Excluir projeto',
+        icon: <Trash2 className="w-4 h-4" />,
+        variant: 'danger',
+        dividerBefore: items.length > 0,
+        onSelect: () => onDelete(project),
+      });
+    }
+    return items;
+  }, [isOwner, isShared, onDelete, onShare, project]);
 
   return (
     <div className="p-4 rounded-2xl bg-zinc-900/90 border border-zinc-800/80 hover:border-zinc-700/80 transition-all flex flex-col justify-between shadow-lg">
@@ -53,38 +84,20 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               style={{ backgroundColor: project.color }}
             />
             <h3 className="text-sm font-bold text-zinc-100 truncate">{project.name}</h3>
+            {project.viewMode === 'kanban' && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-500/30 text-[10px] font-semibold text-indigo-300 shrink-0">
+                <Kanban className="w-2.5 h-2.5" />
+                <span>Kanban</span>
+              </span>
+            )}
           </div>
-          <div className="flex items-center gap-1 shrink-0">
-            {onShare && (
-              <button
-                type="button"
-                aria-label={`Compartilhar projeto ${project.name}`}
-                onClick={() => {
-                  void NativeBridge.hapticLightImpact();
-                  onShare(project);
-                }}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  project.isSharedWithMe || (project.shareCount ?? 0) > 0
-                    ? 'text-cyan-400 hover:bg-cyan-500/10'
-                    : 'text-zinc-500 hover:text-cyan-300 hover:bg-cyan-500/10'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-              </button>
-            )}
-            {isOwner && (
-              <button
-                type="button"
-                aria-label={`Excluir projeto ${project.name}`}
-                onClick={() => {
-                  void NativeBridge.hapticLightImpact();
-                  onDelete(project);
-                }}
-                className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            )}
+          <div className="shrink-0 -mr-1.5 -mt-1.5">
+            <DropdownMenu
+              items={menuItems}
+              ariaLabel={`Opções do projeto ${project.name}`}
+              triggerSize="sm"
+              showIndicator={isShared}
+            />
           </div>
         </div>
 

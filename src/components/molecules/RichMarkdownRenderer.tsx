@@ -136,7 +136,7 @@ export const RichMarkdownRenderer: React.FC<RichMarkdownRendererProps> = ({
             className="rounded-xl max-w-full max-h-96 mx-auto object-contain border border-zinc-800 shadow-md bg-zinc-950/60"
           />
           {alt && (
-            <p className="text-[11px] text-zinc-500 mt-1 italic">{alt}</p>
+            <p className="text-xs text-zinc-500 mt-1 italic">{alt}</p>
           )}
         </div>
       );

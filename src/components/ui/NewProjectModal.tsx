@@ -1,9 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X } from 'lucide-react';
+import { Kanban, ListFilter, X } from 'lucide-react';
+import type { ProjectViewMode } from '../../db/schema';
 import { NativeBridge } from '../../lib/native';
 import { SheetHandle } from '../atoms/SheetHandle';
 import { IconButton } from '../atoms/IconButton';
 import { Button } from '../atoms/Button';
+import { CustomSegmentedControl } from './CustomControls';
 
 const PROJECT_PRESET_COLORS = [
   '#6366f1', // Indigo
@@ -19,7 +21,7 @@ const PROJECT_PRESET_COLORS = [
 interface NewProjectModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCreate: (name: string, color: string) => void;
+  onCreate: (name: string, color: string, viewMode: ProjectViewMode) => void;
 }
 
 export const NewProjectModal: React.FC<NewProjectModalProps> = ({
@@ -29,6 +31,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [color, setColor] = useState(PROJECT_PRESET_COLORS[0] ?? '#6366f1');
+  const [viewMode, setViewMode] = useState<ProjectViewMode>('list');
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -46,9 +49,10 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
     e.preventDefault();
     const clean = name.trim();
     if (!clean) return;
-    onCreate(clean, color);
+    onCreate(clean, color, viewMode);
     setName('');
     setColor(PROJECT_PRESET_COLORS[0] ?? '#6366f1');
+    setViewMode('list');
   };
 
   const handleInputFocus = (e: React.FocusEvent<HTMLInputElement>) => {
@@ -132,6 +136,28 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                 />
               ))}
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+              Estilo de Visualização
+            </label>
+            <CustomSegmentedControl<ProjectViewMode>
+              value={viewMode}
+              onChange={setViewMode}
+              options={[
+                {
+                  value: 'list',
+                  label: 'Lista',
+                  icon: <ListFilter className="w-3.5 h-3.5" />,
+                },
+                {
+                  value: 'kanban',
+                  label: 'Kanban',
+                  icon: <Kanban className="w-3.5 h-3.5" />,
+                },
+              ]}
+            />
           </div>
 
           <div className="flex gap-2.5 pt-2">

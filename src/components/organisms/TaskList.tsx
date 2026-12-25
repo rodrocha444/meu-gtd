@@ -169,7 +169,7 @@ export const TaskList: React.FC<TaskListProps> = ({
             <p className="text-xs font-semibold text-zinc-200">
               Sem ações imediatas para os próximos 10 dias
             </p>
-            <p className="text-[11px] text-zinc-400 mt-0.5">
+            <p className="text-xs text-zinc-400 mt-0.5">
               Você tem {futureTasks.length} {futureTasks.length === 1 ? 'ação futura agendada' : 'ações futuras agendadas'} na seção abaixo.
             </p>
           </div>
@@ -185,7 +185,7 @@ export const TaskList: React.FC<TaskListProps> = ({
           <p className="text-xs font-semibold text-zinc-300">
             Tudo pronto por aqui!
           </p>
-          <p className="text-[11px] text-zinc-500 mt-0.5">
+          <p className="text-xs text-zinc-500 mt-0.5">
             Todas as tarefas pendentes desta lista foram concluídas.
           </p>
         </div>

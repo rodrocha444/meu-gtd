@@ -230,12 +230,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             type="button"
             aria-label="Mês anterior"
             onClick={() => handleNavigate(-1)}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 active:scale-95 transition-all"
+            className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 active:scale-95 transition-all"
           >
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="w-5 h-5 md:w-4 md:h-4" />
           </button>
 
-          <h2 className="text-sm sm:text-base font-bold text-zinc-100 tracking-tight px-1 select-none text-center">
+          <h2 className="text-sm sm:text-base font-bold text-zinc-100 tracking-tight px-2 select-none text-center">
             {headerPeriodLabel}
           </h2>
 
@@ -243,9 +243,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             type="button"
             aria-label="Próximo mês"
             onClick={() => handleNavigate(1)}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 active:scale-95 transition-all"
+            className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 active:scale-95 transition-all"
           >
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="w-5 h-5 md:w-4 md:h-4" />
           </button>
         </div>
 
@@ -253,7 +253,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <button
             type="button"
             onClick={handleGoToCurrentMonth}
-            className="mt-1.5 px-2.5 py-0.5 text-[11px] font-medium rounded-full text-zinc-300 hover:text-zinc-100 bg-zinc-950/80 hover:bg-zinc-800/80 border border-zinc-800/80 active:scale-95 transition-all"
+            className="mt-1.5 min-h-9 md:min-h-7 px-3.5 py-1.5 text-xs font-medium rounded-full text-zinc-300 hover:text-zinc-100 bg-zinc-950/80 hover:bg-zinc-800/80 border border-zinc-800/80 active:scale-95 transition-all touch-hit-expand"
           >
             Mês atual
           </button>

@@ -276,7 +276,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   ? 'Compartilhar Lista'
                   : 'Compartilhar Tarefa'}
               </h2>
-              <p className="text-[11px] text-zinc-400 truncate">{targetTitle}</p>
+              <p className="text-xs text-zinc-400 truncate">{targetTitle}</p>
             </div>
           </div>
 
@@ -284,9 +284,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             type="button"
             aria-label="Fechar modal de compartilhamento"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+            className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 active:scale-95 transition-all"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -323,7 +323,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                       <div className="text-xs font-medium text-zinc-100 truncate select-text">
                         {details.ownerEmail}
                       </div>
-                      <div className="text-[10px] text-zinc-500">
+                      <div className="text-2xs text-zinc-500">
                         {canManage ? 'Você é o proprietário' : 'Proprietário'}
                       </div>
                     </div>
@@ -351,7 +351,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 >
                   <label
                     htmlFor="share-email-input"
-                    className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400"
+                    className="block text-xs font-semibold uppercase tracking-wider text-zinc-400"
                   >
                     Convidar por e-mail
                   </label>
@@ -402,7 +402,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     </button>
                   </div>
 
-                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                  <p className="text-xs text-zinc-500 leading-relaxed">
                     {inviteRole === 'editor'
                       ? targetType === 'list'
                         ? 'Editor pode criar, editar e concluir tarefas nesta lista.'
@@ -431,7 +431,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               {details && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                       Pessoas com acesso ({details.members.length})
                     </span>
                   </div>

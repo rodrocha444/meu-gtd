@@ -172,7 +172,7 @@ export const FolderTile: React.FC<FolderTileProps> = ({
 
           {(noteCount > 0 || subfolderCount > 0) && (
             <span
-              className="absolute -bottom-1 -right-1.5 px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-zinc-900/95 border border-zinc-700/80 text-zinc-300 shadow"
+              className="absolute -bottom-1 -right-1.5 px-1.5 py-0.2 rounded-full text-2xs font-bold bg-zinc-900/95 border border-zinc-700/80 text-zinc-300 shadow"
               title={subtitle()}
             >
               {noteCount + subfolderCount}
@@ -185,7 +185,7 @@ export const FolderTile: React.FC<FolderTileProps> = ({
           <h4 className="font-medium text-xs sm:text-sm text-zinc-200 group-hover:text-white transition-colors line-clamp-2 w-full break-words text-center leading-tight">
             {folder.name}
           </h4>
-          <p className="text-[10px] text-zinc-500 group-hover:text-zinc-400 truncate w-full text-center mt-0.5">
+          <p className="text-2xs text-zinc-500 group-hover:text-zinc-400 truncate w-full text-center mt-0.5">
             {subtitle()}
           </p>
         </div>
@@ -247,7 +247,7 @@ export const FolderTile: React.FC<FolderTileProps> = ({
         <h4 className="font-semibold text-xs sm:text-sm text-zinc-100 group-hover:text-violet-300 transition-colors truncate">
           {folder.name}
         </h4>
-        <p className="text-[11px] text-zinc-400 truncate">{subtitle()}</p>
+        <p className="text-xs text-zinc-400 truncate">{subtitle()}</p>
       </div>
 
       {onDelete && (

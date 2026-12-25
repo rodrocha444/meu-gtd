@@ -175,7 +175,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
           {filteredTasks.length > 0 && (
             <div className="space-y-2">
               {activeTab === 'all' && (
-                <div className="flex items-center gap-2 pt-1 pb-0.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                <div className="flex items-center gap-2 pt-1 pb-0.5 px-1 text-xs font-semibold uppercase tracking-wider text-zinc-400">
                   <CheckSquare className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Tarefas ({filteredTasks.length})</span>
                 </div>
@@ -208,7 +208,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
 
                           {/* Badge de Dias Restantes */}
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-semibold ${
                               remainingDays <= 3
                                 ? 'bg-red-500/15 text-red-400 border border-red-500/30'
                                 : 'bg-amber-500/15 text-amber-300 border border-amber-500/25'
@@ -230,7 +230,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
                         )}
 
                         {/* Metadados: Lista de Origem e Data da Exclusão */}
-                        <div className="flex items-center gap-2 flex-wrap text-[11px] text-zinc-500">
+                        <div className="flex items-center gap-2 flex-wrap text-xs text-zinc-500">
                           {list && (
                             <span className="flex items-center gap-1 font-medium text-zinc-400">
                               <span
@@ -254,27 +254,27 @@ export const TrashView: React.FC<TrashViewProps> = ({
                     <div className="flex items-center gap-1.5 sm:self-center shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-zinc-800/60 justify-end">
                       <button
                         type="button"
+                        aria-label="Restaurar tarefa"
                         onClick={() => {
                           void NativeBridge.hapticMediumImpact();
                           onRestoreTask(task);
                         }}
-                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 active:scale-95 transition-all"
-                        title="Restaurar tarefa para a lista de origem"
+                        className="min-h-11 md:min-h-9 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 active:scale-95 transition-all"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
+                        <RotateCcw className="w-4 h-4 md:w-3.5 md:h-3.5" />
                         <span>Restaurar</span>
                       </button>
 
                       <button
                         type="button"
+                        aria-label="Excluir tarefa permanentemente"
                         onClick={() => {
                           void NativeBridge.hapticLightImpact();
                           onDeletePermanentlyTask(task);
                         }}
-                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-zinc-400 hover:text-red-400 hover:bg-red-500/10 active:scale-95 transition-all"
-                        title="Excluir permanentemente agora"
+                        className="min-h-11 md:min-h-9 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-red-400 hover:bg-red-500/10 active:scale-95 transition-all"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4 md:w-3.5 md:h-3.5" />
                         <span>Apagar</span>
                       </button>
                     </div>
@@ -288,7 +288,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
           {filteredNotes.length > 0 && (
             <div className="space-y-2 pt-2">
               {activeTab === 'all' && (
-                <div className="flex items-center gap-2 pt-1 pb-0.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                <div className="flex items-center gap-2 pt-1 pb-0.5 px-1 text-xs font-semibold uppercase tracking-wider text-zinc-400">
                   <FileText className="w-3.5 h-3.5 text-violet-400" />
                   <span>Anotações ({filteredNotes.length})</span>
                 </div>
@@ -317,7 +317,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
 
                           {/* Badge de Dias Restantes */}
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-semibold ${
                               remainingDays <= 3
                                 ? 'bg-red-500/15 text-red-400 border border-red-500/30'
                                 : 'bg-amber-500/15 text-amber-300 border border-amber-500/25'
@@ -339,7 +339,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
                         )}
 
                         {/* Metadados: Pasta de Origem e Data da Exclusão */}
-                        <div className="flex items-center gap-2 flex-wrap text-[11px] text-zinc-500">
+                        <div className="flex items-center gap-2 flex-wrap text-xs text-zinc-500">
                           {folder ? (
                             <span className="flex items-center gap-1 font-medium text-zinc-400">
                               <Folder
@@ -365,27 +365,27 @@ export const TrashView: React.FC<TrashViewProps> = ({
                     <div className="flex items-center gap-1.5 sm:self-center shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-zinc-800/60 justify-end">
                       <button
                         type="button"
+                        aria-label="Restaurar anotação"
                         onClick={() => {
                           void NativeBridge.hapticMediumImpact();
                           onRestoreNote(note);
                         }}
-                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 active:scale-95 transition-all"
-                        title="Restaurar anotação para sua pasta"
+                        className="min-h-11 md:min-h-9 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 active:scale-95 transition-all"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
+                        <RotateCcw className="w-4 h-4 md:w-3.5 md:h-3.5" />
                         <span>Restaurar</span>
                       </button>
 
                       <button
                         type="button"
+                        aria-label="Excluir anotação permanentemente"
                         onClick={() => {
                           void NativeBridge.hapticLightImpact();
                           onDeletePermanentlyNote(note);
                         }}
-                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-zinc-400 hover:text-red-400 hover:bg-red-500/10 active:scale-95 transition-all"
-                        title="Excluir permanentemente agora"
+                        className="min-h-11 md:min-h-9 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-red-400 hover:bg-red-500/10 active:scale-95 transition-all"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4 md:w-3.5 md:h-3.5" />
                         <span>Apagar</span>
                       </button>
                     </div>

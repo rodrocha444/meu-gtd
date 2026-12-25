@@ -148,14 +148,14 @@ export const SharedView: React.FC<SharedViewProps> = ({
                           {list.name}
                         </p>
                         {count > 0 && (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-zinc-800 text-zinc-300">
+                          <span className="text-2xs font-semibold px-1.5 py-0.5 rounded-full bg-zinc-800 text-zinc-300">
                             {count}
                           </span>
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
                         {list.ownerEmail && (
-                          <span className="text-[11px] text-zinc-400 truncate">
+                          <span className="text-xs text-zinc-400 truncate">
                             De {list.ownerEmail}
                           </span>
                         )}
@@ -265,7 +265,7 @@ export const SharedView: React.FC<SharedViewProps> = ({
                             {list.name}
                           </span>
                           {count > 0 && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-zinc-800 text-zinc-400">
+                            <span className="text-2xs font-semibold px-1.5 py-0.5 rounded-full bg-zinc-800 text-zinc-400">
                               {count}
                             </span>
                           )}
@@ -292,7 +292,7 @@ export const SharedView: React.FC<SharedViewProps> = ({
                         void NativeBridge.hapticLightImpact();
                         onOpenShareList(list);
                       }}
-                      className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-200 shrink-0 transition-colors"
+                      className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-200 shrink-0 transition-colors"
                     >
                       Gerenciar
                     </button>

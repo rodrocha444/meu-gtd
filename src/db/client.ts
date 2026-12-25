@@ -1,10 +1,11 @@
 import type {
+  ProjectViewMode,
   TaskPriority,
   TaskStatus,
   RecurrenceMode,
   ShareAccessRole,
 } from './schema';
-import type { ShareInvitation, TaskReminder } from '../types/task';
+import type { KanbanColumn, ShareInvitation, TaskReminder } from '../types/task';
 import type { UINote, UINoteFolder } from '../types/note';
 import type { SyncMutation } from './syncQueue';
 import { API_TIMEOUT_MS, apiRequest } from '../lib/api';
@@ -28,6 +29,7 @@ export interface TaskRecordUI {
   recurrenceMode: RecurrenceMode;
   reminders?: TaskReminder[];
   listId: string;
+  kanbanColumnId?: string | null;
   sortOrder: number;
   createdAt: number;
   updatedAt: number;
@@ -50,6 +52,8 @@ export interface ListRecordUI {
   color: string;
   icon: string;
   isGtdSystem: boolean;
+  viewMode?: ProjectViewMode;
+  kanbanColumns?: KanbanColumn[];
   sortOrder: number;
   createdAt?: number;
   ownerId?: string;
@@ -66,6 +70,8 @@ export const GTD_SYSTEM_LISTS: ReadonlyArray<{
   color: string;
   icon: string;
   isGtdSystem: boolean;
+  viewMode?: ProjectViewMode;
+  kanbanColumns?: KanbanColumn[];
   sortOrder: number;
 }> = [
   {

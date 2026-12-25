@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   CalendarRange,
+  Kanban,
   ListFilter,
   Menu,
   Pencil,
@@ -8,7 +9,8 @@ import {
   Users,
 } from 'lucide-react';
 import { NativeBridge } from '../../lib/native';
-import { CustomSegmentedControl } from '../ui/CustomControls';
+import { IconButton } from '../atoms/IconButton';
+import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
 import type { UIList } from '../../types/task';
 import type { UINoteFolder } from '../../types/note';
 import type { AppNavigationMode } from './Sidebar';
@@ -18,8 +20,8 @@ interface MainHeaderProps {
   activeView: string;
   activeViewTitle: string;
   isShowingCalendar: boolean;
-  viewLayout: 'list' | 'calendar';
-  onSetViewLayout: (layout: 'list' | 'calendar') => void;
+  viewLayout: 'list' | 'kanban' | 'calendar';
+  onSetViewLayout: (layout: 'list' | 'kanban' | 'calendar') => void;
   onOpenMobileDrawer: () => void;
   completedCount: number;
   onClearCompleted: () => void;
@@ -52,28 +54,120 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
   trashCount = 0,
   onEmptyTrash,
 }) => {
+  const canSwitchViewLayout =
+    appMode === 'tasks' &&
+    activeView !== 'projects' &&
+    activeView !== 'shared' &&
+    activeView !== 'completed' &&
+    activeView !== 'trash' &&
+    activeView !== 'settings';
+
+  const effectiveViewLayout =
+    !currentCustomProject && viewLayout === 'kanban' ? 'list' : viewLayout;
+
+  const headerMenuItems = React.useMemo<DropdownMenuItem[]>(() => {
+    if (appMode !== 'tasks') return [];
+    const items: DropdownMenuItem[] = [];
+
+    if (canSwitchViewLayout) {
+      items.push({
+        id: 'view-list',
+        sectionLabel: 'Visualização',
+        label: 'Lista',
+        icon: <ListFilter className="w-4 h-4" />,
+        active: effectiveViewLayout === 'list',
+        onSelect: () => onSetViewLayout('list'),
+      });
+
+      if (currentCustomProject) {
+        items.push({
+          id: 'view-kanban',
+          label: 'Kanban',
+          icon: <Kanban className="w-4 h-4" />,
+          active: effectiveViewLayout === 'kanban',
+          onSelect: () => onSetViewLayout('kanban'),
+        });
+      }
+
+      items.push({
+        id: 'view-calendar',
+        label: 'Calendário',
+        icon: <CalendarRange className="w-4 h-4" />,
+        active: effectiveViewLayout === 'calendar',
+        onSelect: () => onSetViewLayout('calendar'),
+      });
+    }
+
+    if (currentCustomProject) {
+      const isShared = Boolean(
+        currentCustomProject.isSharedWithMe ||
+          (currentCustomProject.shareCount ?? 0) > 0
+      );
+      const hasViewItems = items.length > 0;
+
+      if (onShareCustomProject) {
+        items.push({
+          id: 'share',
+          dividerBefore: hasViewItems,
+          sectionLabel: hasViewItems ? 'Projeto' : undefined,
+          label: currentCustomProject.isSharedWithMe
+            ? 'Membros'
+            : (currentCustomProject.shareCount ?? 0) > 0
+            ? `Compartilhada (${currentCustomProject.shareCount})`
+            : 'Compartilhar',
+          icon: <Users className="w-4 h-4" />,
+          variant: isShared ? 'accent' : 'default',
+          onSelect: onShareCustomProject,
+        });
+      }
+
+      if (!currentCustomProject.isSharedWithMe && onDeleteCustomProject) {
+        const isFirstProjectAction = !onShareCustomProject;
+        items.push({
+          id: 'delete',
+          dividerBefore: isFirstProjectAction && hasViewItems,
+          sectionLabel:
+            isFirstProjectAction && hasViewItems ? 'Projeto' : undefined,
+          label: 'Excluir projeto',
+          icon: <Trash2 className="w-4 h-4" />,
+          variant: 'danger',
+          onSelect: onDeleteCustomProject,
+        });
+      }
+    }
+
+    return items;
+  }, [
+    appMode,
+    canSwitchViewLayout,
+    currentCustomProject,
+    effectiveViewLayout,
+    onDeleteCustomProject,
+    onSetViewLayout,
+    onShareCustomProject,
+  ]);
+
   return (
     <header className="px-4 py-2.5 border-b border-zinc-800/80 bg-zinc-950">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {/* Botão para abrir o Menu Lateral no Mobile */}
-          <button
-            type="button"
+          <IconButton
             aria-label="Abrir Menu Lateral"
             onClick={() => {
               void NativeBridge.hapticLightImpact();
               onOpenMobileDrawer();
             }}
-            className="md:hidden -ml-1 p-2 rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 active:scale-95 transition-all shrink-0"
+            className="md:hidden -ml-2"
           >
             <Menu className="w-5 h-5" />
-          </button>
+          </IconButton>
 
           <div className="min-w-0">
             <h1 className="text-lg font-bold tracking-tight text-zinc-100 truncate">
               {activeViewTitle}
             </h1>
-            <p className="text-[11px] text-zinc-400 truncate hidden sm:block">
+            <p className="text-xs text-zinc-400 truncate hidden sm:block">
               {activeView === 'settings'
                 ? 'Gerencie sua conta, senha e sessão sincronizada'
                 : activeView === 'trash'
@@ -94,6 +188,8 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
                 ? 'Histórico completo de tarefas concluídas • Toque no checkbox para reativar'
                 : isShowingCalendar
                 ? 'Grade mensal com eventos, aniversários e repetições'
+                : currentCustomProject && viewLayout === 'kanban'
+                ? 'Quadro Kanban • Arraste tarefas entre colunas ou clique para editar'
                 : activeView === 'next_actions'
                 ? 'Ações imediatas e próximos 10 dias • Ações futuras contraídas abaixo'
                 : 'Toque para abrir detalhes • Marque o checkbox para concluir'}
@@ -111,10 +207,9 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
                 void NativeBridge.hapticLightImpact();
                 onRenameFolder(currentFolder);
               }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-zinc-100 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 active:scale-95 transition-all"
-              title={`Renomear pasta "${currentFolder.name}"`}
+              className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-300 hover:text-zinc-100 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 active:scale-95 transition-all"
             >
-              <Pencil className="w-3.5 h-3.5 text-violet-400" />
+              <Pencil className="w-4 h-4 md:w-3.5 md:h-3.5 text-violet-400" />
               <span className="hidden sm:inline">Renomear</span>
             </button>
           )}
@@ -128,9 +223,9 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
                 void NativeBridge.hapticLightImpact();
                 onDeleteFolder();
               }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-red-400 hover:bg-red-500/10 border border-zinc-800 hover:border-red-500/25 active:scale-95 transition-all"
+              className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-red-400 hover:bg-red-500/10 border border-zinc-800 hover:border-red-500/25 active:scale-95 transition-all"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-4 h-4 md:w-3.5 md:h-3.5" />
               <span className="hidden sm:inline">Excluir Pasta</span>
             </button>
           )}
@@ -143,56 +238,10 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
                 void NativeBridge.hapticLightImpact();
                 onClearCompleted();
               }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-red-400 hover:text-red-300 bg-red-500/10 border border-red-500/25 active:scale-95 transition-all"
+              className="min-h-11 md:min-h-9 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-red-400 hover:text-red-300 bg-red-500/10 border border-red-500/25 active:scale-95 transition-all"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-4 h-4 md:w-3.5 md:h-3.5" />
               <span>Limpar Concluídas</span>
-            </button>
-          )}
-
-          {/* Botão Compartilhar Projeto (quando estiver visualizando um projeto customizado) */}
-          {appMode === 'tasks' && currentCustomProject && onShareCustomProject && (
-            <button
-              type="button"
-              aria-label={`Compartilhar projeto ${currentCustomProject.name}`}
-              onClick={() => {
-                void NativeBridge.hapticLightImpact();
-                onShareCustomProject();
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border active:scale-95 transition-all ${
-                currentCustomProject.isSharedWithMe ||
-                (currentCustomProject.shareCount ?? 0) > 0
-                  ? 'text-cyan-300 bg-cyan-500/10 border-cyan-500/30 hover:bg-cyan-500/20'
-                  : 'text-zinc-300 hover:text-cyan-300 hover:bg-cyan-500/10 border-zinc-800 hover:border-cyan-500/25'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">
-                {currentCustomProject.isSharedWithMe
-                  ? 'Membros'
-                  : (currentCustomProject.shareCount ?? 0) > 0
-                  ? `Compartilhada (${currentCustomProject.shareCount})`
-                  : 'Compartilhar'}
-              </span>
-            </button>
-          )}
-
-          {/* Botão Excluir Projeto (apenas para projetos próprios) */}
-          {appMode === 'tasks' &&
-            currentCustomProject &&
-            !currentCustomProject.isSharedWithMe &&
-            onDeleteCustomProject && (
-            <button
-              type="button"
-              aria-label={`Excluir projeto ${currentCustomProject.name}`}
-              onClick={() => {
-                void NativeBridge.hapticLightImpact();
-                onDeleteCustomProject();
-              }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-red-400 hover:bg-red-500/10 border border-zinc-800 hover:border-red-500/25 active:scale-95 transition-all"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Excluir Projeto</span>
             </button>
           )}
 
@@ -204,36 +253,28 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
                 void NativeBridge.hapticLightImpact();
                 onEmptyTrash();
               }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-red-400 hover:text-red-300 bg-red-500/10 border border-red-500/25 active:scale-95 transition-all"
+              className="min-h-11 md:min-h-9 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-red-400 hover:text-red-300 bg-red-500/10 border border-red-500/25 active:scale-95 transition-all"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-4 h-4 md:w-3.5 md:h-3.5" />
               <span>Esvaziar Lixeira</span>
             </button>
           )}
 
-          {/* Alternador Customizado Lista vs Calendário (apenas no modo Tarefas) */}
-          {appMode === 'tasks' &&
-            activeView !== 'projects' &&
-            activeView !== 'shared' &&
-            activeView !== 'completed' &&
-            activeView !== 'trash' &&
-            activeView !== 'settings' && (
-              <CustomSegmentedControl<'list' | 'calendar'>
-              size="sm"
-              value={viewLayout}
-              onChange={onSetViewLayout}
-              options={[
-                {
-                  value: 'list',
-                  label: 'Lista',
-                  icon: <ListFilter className="w-3 h-3" />,
-                },
-                {
-                  value: 'calendar',
-                  label: 'Calendário',
-                  icon: <CalendarRange className="w-3 h-3" />,
-                },
-              ]}
+          {/* Menu Unificado (Visualização + Ações do Projeto) */}
+          {appMode === 'tasks' && headerMenuItems.length > 0 && (
+            <DropdownMenu
+              items={headerMenuItems}
+              ariaLabel={
+                currentCustomProject
+                  ? `Opções do projeto ${currentCustomProject.name}`
+                  : `Opções de ${activeViewTitle}`
+              }
+              triggerVariant="surface"
+              showIndicator={Boolean(
+                currentCustomProject &&
+                  (currentCustomProject.isSharedWithMe ||
+                    (currentCustomProject.shareCount ?? 0) > 0)
+              )}
             />
           )}
         </div>

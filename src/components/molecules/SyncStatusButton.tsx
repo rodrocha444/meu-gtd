@@ -26,7 +26,7 @@ export const SyncStatusButton: React.FC<SyncStatusButtonProps> = ({
         ? 'Dispositivo desconectado (modo offline local-first ativo)'
         : 'Conectado e sincronizado com o Turso Cloud'
     }
-    className={`w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-lg text-[11px] transition-colors border ${
+    className={`w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors border ${
       syncState === 'offline'
         ? 'bg-amber-500/10 hover:bg-amber-500/15 text-amber-300 border-amber-500/30'
         : pendingCount > 0

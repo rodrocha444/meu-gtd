@@ -109,7 +109,7 @@ export const FolderListItem: React.FC<FolderListItemProps> = ({
       {showDetails && (
         <div className="flex items-center gap-1.5 shrink-0 ml-1">
           {count > 0 && (
-            <span className="text-[11px] text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
+            <span className="text-xs text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
               {count}
             </span>
           )}

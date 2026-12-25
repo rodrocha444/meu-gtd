@@ -85,9 +85,9 @@ export const ShareMemberRow: React.FC<ShareMemberRowProps> = ({
                 void NativeBridge.hapticLightImpact();
                 onRemove(member.id);
               }}
-              className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 transition-colors"
+              className="min-w-11 min-h-11 md:min-w-8 md:min-h-8 flex items-center justify-center rounded-xl text-zinc-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 active:scale-95 transition-all touch-hit-expand"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-4 h-4 md:w-3.5 md:h-3.5" />
             </button>
           )}
         </div>

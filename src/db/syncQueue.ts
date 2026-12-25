@@ -1,5 +1,11 @@
-import type { TaskPriority, TaskStatus, RecurrenceMode } from './schema';
+import type {
+  ProjectViewMode,
+  TaskPriority,
+  TaskStatus,
+  RecurrenceMode,
+} from './schema';
 import type { TaskRecordUI, ListRecordUI } from './client';
+import type { KanbanColumn } from '../types/task';
 import type { UINote, UINoteFolder } from '../types/note';
 
 export const SYNC_QUEUE_STORAGE_KEY = 'meu_gtd_sync_outbox';
@@ -30,10 +36,20 @@ export type TaskMutationPayload = {
   recurrenceMode?: RecurrenceMode;
   reminders?: import('../types/task').TaskReminder[];
   listId?: string;
+  kanbanColumnId?: string | null;
   sortOrder?: number;
   completedAt?: number | null;
   deletedAt?: number | null;
   updatedAt?: number;
+};
+
+export type ListMutationPayload = {
+  name?: string;
+  color?: string;
+  icon?: string;
+  viewMode?: ProjectViewMode;
+  kanbanColumns?: KanbanColumn[];
+  sortOrder?: number;
 };
 
 export type NoteMutationPayload = {
@@ -84,6 +100,14 @@ export type SyncMutation =
       type: 'CREATE_LIST';
       list: ListRecordUI;
       createdAt: number;
+    }
+  | {
+      id: string;
+      type: 'UPDATE_LIST';
+      listId: string;
+      ownerId?: string;
+      updates: ListMutationPayload;
+      updatedAt: number;
     }
   | {
       id: string;
@@ -227,6 +251,13 @@ export function enqueueMutation(
         deletedAt?: number;
       }
     | { type: 'CREATE_LIST'; list: ListRecordUI; createdAt?: number }
+    | {
+        type: 'UPDATE_LIST';
+        listId: string;
+        ownerId?: string;
+        updates: ListMutationPayload;
+        updatedAt?: number;
+      }
     | { type: 'DELETE_LIST'; listId: string; deletedAt?: number }
     | { type: 'CREATE_NOTE'; note: UINote; createdAt?: number }
     | {
@@ -282,6 +313,15 @@ export function enqueueMutation(
       type: 'CREATE_LIST',
       list: mutationData.list,
       createdAt: mutationData.createdAt ?? now,
+    };
+  } else if (mutationData.type === 'UPDATE_LIST') {
+    newMutation = {
+      id,
+      type: 'UPDATE_LIST',
+      listId: mutationData.listId,
+      ownerId: mutationData.ownerId,
+      updates: mutationData.updates,
+      updatedAt: mutationData.updatedAt ?? now,
     };
   } else if (mutationData.type === 'DELETE_LIST') {
     newMutation = {
@@ -364,12 +404,14 @@ export function enqueueMutation(
       updatedQueue = queue.filter(
         (m) =>
           !(m.type === 'CREATE_LIST' && m.list.id === targetListId) &&
+          !(m.type === 'UPDATE_LIST' && m.listId === targetListId) &&
           !(m.type === 'CREATE_TASK' && m.task.listId === targetListId) &&
           !(m.type === 'UPDATE_TASK' && m.updates.listId === targetListId)
       );
     } else {
       updatedQueue = queue.filter(
         (m) =>
+          !(m.type === 'UPDATE_LIST' && m.listId === targetListId) &&
           !(m.type === 'CREATE_TASK' && m.task.listId === targetListId) &&
           !(m.type === 'UPDATE_TASK' && m.updates.listId === targetListId)
       );
@@ -528,6 +570,14 @@ export function applyPendingMutationsToLists(
       if (!exists) {
         lists = [...lists, mut.list];
       }
+    } else if (mut.type === 'UPDATE_LIST') {
+      lists = lists.map((l) => {
+        if (l.id !== mut.listId) return l;
+        return {
+          ...l,
+          ...mut.updates,
+        };
+      });
     }
   }
 

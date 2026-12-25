@@ -17,7 +17,7 @@ export const NoteFolderBadge: React.FC<NoteFolderBadgeProps> = ({
   return (
     <span
       className={`inline-flex items-center gap-1 font-medium rounded-md px-1.5 py-0.5 border border-zinc-800 ${
-        size === 'xs' ? 'text-[10px]' : 'text-xs'
+        size === 'xs' ? 'text-2xs' : 'text-xs'
       } ${className}`}
       style={{ backgroundColor: `${color}15`, color }}
     >

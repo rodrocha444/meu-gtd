@@ -42,7 +42,7 @@ export const ShareInvitationCard: React.FC<ShareInvitationCardProps> = ({
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-cyan-400">
+            <span className="text-2xs font-semibold uppercase tracking-wider text-cyan-400">
               {isList ? 'Lista compartilhada' : 'Tarefa compartilhada'}
             </span>
             <ShareBadge
@@ -54,7 +54,7 @@ export const ShareInvitationCard: React.FC<ShareInvitationCardProps> = ({
           <p className="text-sm font-semibold text-zinc-100 truncate mt-0.5">
             {invitation.title}
           </p>
-          <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+          <p className="text-xs text-zinc-400 truncate mt-0.5">
             Convite de <span className="text-zinc-200">{invitation.ownerEmail}</span>
           </p>
         </div>

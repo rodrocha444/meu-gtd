@@ -71,7 +71,7 @@ export const CalendarDayCell: React.FC<CalendarDayCellProps> = ({
         </span>
 
         {occurrences.length > 0 && (
-          <span className="text-[10px] font-semibold text-zinc-400 sm:hidden">
+          <span className="text-2xs font-semibold text-zinc-400 sm:hidden">
             {occurrences.length}
           </span>
         )}
@@ -102,7 +102,7 @@ export const CalendarDayCell: React.FC<CalendarDayCellProps> = ({
             return (
               <div
                 key={`${task.id}-${isProjected ? 'proj' : 'real'}`}
-                className={`px-1.5 py-0.5 rounded-md text-[10px] font-medium border truncate flex items-center gap-1 ${
+                className={`px-1.5 py-0.5 rounded-md text-2xs font-medium border truncate flex items-center gap-1 ${
                   PRIORITY_PILL_CLASS[task.priority]
                 } ${isDone ? 'line-through opacity-50' : ''} ${
                   isProjected ? 'border-dashed opacity-85' : ''
@@ -120,7 +120,7 @@ export const CalendarDayCell: React.FC<CalendarDayCellProps> = ({
           })}
 
         {occurrences.length > 2 && (
-          <span className="text-[10px] font-semibold text-zinc-400 pl-1">
+          <span className="text-2xs font-semibold text-zinc-400 pl-1">
             +{occurrences.length - 2} mais
           </span>
         )}

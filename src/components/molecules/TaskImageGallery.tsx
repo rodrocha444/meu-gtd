@@ -25,9 +25,9 @@ export const TaskImageGallery: React.FC<TaskImageGalleryProps> = ({
     <>
       <div className="mt-2.5 pt-2.5 border-t border-zinc-800/80">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-zinc-400 flex items-center gap-1.5">
             <span>Imagens & Anexos</span>
-            <span className="px-1.5 py-0.2 rounded-full bg-zinc-800 text-[10px] text-zinc-300">
+            <span className="px-1.5 py-0.2 rounded-full bg-zinc-800 text-2xs text-zinc-300">
               {images.length}
             </span>
           </span>

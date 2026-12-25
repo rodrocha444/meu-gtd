@@ -9,7 +9,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { ShareTargetType, TaskStatus } from '../db/schema';
+import type { ProjectViewMode, ShareTargetType, TaskStatus } from '../db/schema';
 import {
   getDefaultSystemLists,
   purgeExpiredTrashInDb,
@@ -52,6 +52,7 @@ import { Sidebar, type AppNavigationMode } from './organisms/Sidebar';
 import { MobileDrawer } from './organisms/MobileDrawer';
 import { MainHeader } from './organisms/MainHeader';
 import { TaskList } from './organisms/TaskList';
+import { KanbanBoard } from './organisms/KanbanBoard';
 import { ProjectsHub } from './organisms/ProjectsHub';
 import { NotesView } from './organisms/NotesView';
 import { NoteEditorSheet } from './organisms/NoteEditorSheet';
@@ -62,8 +63,10 @@ import { TaskDetailSheet } from './organisms/TaskDetailSheet';
 import { SharedView } from './organisms/SharedView';
 import { ShareModal } from './organisms/ShareModal';
 import { isExpiredTrash } from '../utils/trash';
+import { createDefaultKanbanColumns } from '../utils/kanban';
 import type { ProjectStat } from './molecules/ProjectCard';
 import type {
+  KanbanColumn,
   ShareInvitation,
   UIList,
   UITask,
@@ -233,7 +236,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
   const [activeView, setActiveView] = useState<SmartViewId>(() =>
     hasPendingInboxTasks(tasks) ? 'inbox' : 'today'
   );
-  const [viewLayout, setViewLayout] = useState<'list' | 'calendar'>('list');
+  const [viewLayout, setViewLayout] = useState<'list' | 'kanban' | 'calendar'>('list');
 
   // Refs para dados mais recentes durante sincronização assíncrona
   const listsRef = useRef(lists);
@@ -245,6 +248,14 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
   const handleSelectView = (viewId: SmartViewId) => {
     hasUserSelectedViewRef.current = true;
     setActiveView(viewId);
+    const targetProject = listsRef.current.find(
+      (l) => !l.isGtdSystem && l.id === viewId
+    );
+    if (targetProject) {
+      setViewLayout(targetProject.viewMode === 'kanban' ? 'kanban' : 'list');
+    } else if (viewLayout === 'kanban') {
+      setViewLayout('list');
+    }
   };
 
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
@@ -815,6 +826,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
         id: p.id,
         name: p.name,
         color: p.color,
+        viewMode: p.viewMode,
         totalTasks,
         completedTasks,
         pendingTasks,
@@ -859,7 +871,11 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
   };
 
   // Criar Novo Projeto GTD
-  const handleCreateProject = (name: string, color: string) => {
+  const handleCreateProject = (
+    name: string,
+    color: string,
+    viewMode: ProjectViewMode = 'list'
+  ) => {
     const cleanName = name.trim();
     if (!cleanName) return;
 
@@ -870,6 +886,8 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
       color: color,
       icon: 'folder',
       isGtdSystem: false,
+      viewMode,
+      kanbanColumns: createDefaultKanbanColumns(),
       sortOrder: lists.length + 1,
       createdAt: now,
       ownerId: user.id,
@@ -879,12 +897,159 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
       shareCount: 0,
     };
 
-    setLists((prev) => [...prev, newProj]);
+    const nextLists = [...listsRef.current, newProj];
+    listsRef.current = nextLists;
+    setLists(nextLists);
+    saveCache(nextLists, tasksRef.current);
     setIsNewProjectModalOpen(false);
     void NativeBridge.hapticSwipeAction();
+    setViewLayout(viewMode);
     setActiveView(newProj.id);
 
     enqueueMutation({ type: 'CREATE_LIST', list: newProj, createdAt: now });
+    void triggerSync();
+  };
+
+  // Atualizar propriedades de uma lista/projeto (ex: viewMode, kanbanColumns)
+  const handleUpdateList = (
+    listId: string,
+    updates: Partial<
+      Pick<UIList, 'name' | 'color' | 'icon' | 'viewMode' | 'kanbanColumns'>
+    >
+  ) => {
+    const targetList = listsRef.current.find((l) => l.id === listId);
+    if (!targetList || targetList.accessRole === 'viewer') return;
+
+    const now = Date.now();
+    const nextLists = listsRef.current.map((l) =>
+      l.id === listId ? { ...l, ...updates } : l
+    );
+    listsRef.current = nextLists;
+    setLists(nextLists);
+    saveCache(nextLists, tasksRef.current);
+
+    enqueueMutation({
+      type: 'UPDATE_LIST',
+      listId,
+      ownerId: targetList.ownerId,
+      updates,
+      updatedAt: now,
+    });
+    void triggerSync();
+  };
+
+  // Alterar layout da visão atual e persistir preferência Lista/Kanban por projeto
+  const handleSetViewLayout = (layout: 'list' | 'kanban' | 'calendar') => {
+    setViewLayout(layout);
+    const activeProject = listsRef.current.find(
+      (l) => !l.isGtdSystem && l.id === activeView
+    );
+    if (
+      activeProject &&
+      activeProject.accessRole !== 'viewer' &&
+      (layout === 'list' || layout === 'kanban') &&
+      (activeProject.viewMode ?? 'list') !== layout
+    ) {
+      handleUpdateList(activeProject.id, { viewMode: layout });
+    }
+  };
+
+  // Atualizar colunas do Kanban de um projeto (e realocar tarefas se uma coluna for removida)
+  const handleUpdateProjectColumns = (
+    project: UIList,
+    nextColumns: KanbanColumn[],
+    deletedColumnId?: string
+  ) => {
+    handleUpdateList(project.id, { kanbanColumns: nextColumns });
+
+    if (deletedColumnId) {
+      const fallbackColumnId = nextColumns[0]?.id ?? null;
+      const affectedTasks = tasksRef.current.filter(
+        (t) =>
+          !t.deletedAt &&
+          t.listId === project.id &&
+          t.kanbanColumnId === deletedColumnId
+      );
+
+      if (affectedTasks.length > 0) {
+        const now = Date.now();
+        const affectedIds = new Set(affectedTasks.map((t) => t.id));
+        const nextTasks = tasksRef.current.map((t) =>
+          affectedIds.has(t.id)
+            ? { ...t, kanbanColumnId: fallbackColumnId, updatedAt: now }
+            : t
+        );
+        tasksRef.current = nextTasks;
+        setTasks(nextTasks);
+        saveCache(listsRef.current, nextTasks);
+
+        for (const t of affectedTasks) {
+          enqueueMutation({
+            type: 'UPDATE_TASK',
+            taskId: t.id,
+            ownerId: t.ownerId,
+            updates: { kanbanColumnId: fallbackColumnId },
+            updatedAt: now,
+          });
+        }
+        void triggerSync();
+      }
+    }
+  };
+
+  // Mover tarefa para outra coluna Kanban (independente do status de conclusão)
+  const handleMoveTaskToColumn = (taskId: string, targetColumnId: string) => {
+    const existingTask = tasksRef.current.find((t) => t.id === taskId);
+    if (!existingTask || existingTask.accessRole === 'viewer') return;
+    if (existingTask.kanbanColumnId === targetColumnId) return;
+    void handleUpdateTask(taskId, { kanbanColumnId: targetColumnId });
+  };
+
+  // Criar tarefa diretamente em uma coluna específica do Kanban
+  const handleCreateTaskInColumn = (columnId: string, rawInput: string) => {
+    if (!currentCustomProject || currentCustomProject.accessRole === 'viewer') {
+      return;
+    }
+    const parsed = parseQuickCaptureInput(rawInput);
+    const finalTitle = parsed.cleanTitle || rawInput.trim();
+    if (!finalTitle) return;
+
+    const isSharedListTarget = Boolean(currentCustomProject.isSharedWithMe);
+    const now = Date.now();
+    const newTask: UITask = {
+      id: `task-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      title: finalTitle,
+      description: '',
+      status: 'pending',
+      priority: parsed.priority,
+      isPinned: false,
+      dueDate: parsed.dueDate ?? null,
+      recurrenceRule: parsed.recurrenceRule,
+      recurrenceMode: parsed.recurrenceMode,
+      reminders: parsed.reminders ?? [],
+      listId: currentCustomProject.id,
+      kanbanColumnId: columnId,
+      sortOrder: tasksRef.current.length + 1,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+      ownerId: isSharedListTarget ? currentCustomProject.ownerId : user.id,
+      ownerEmail: isSharedListTarget ? currentCustomProject.ownerEmail : user.email,
+      accessRole: isSharedListTarget
+        ? currentCustomProject.accessRole ?? 'editor'
+        : 'owner',
+      sharedVia: isSharedListTarget ? 'list' : undefined,
+      sharedListName: isSharedListTarget ? currentCustomProject.name : undefined,
+      shareCount: 0,
+    };
+
+    const nextTasks = [newTask, ...tasksRef.current];
+    tasksRef.current = nextTasks;
+    setTasks(nextTasks);
+    saveCache(listsRef.current, nextTasks);
+    void NativeBridge.hapticLightImpact();
+    void NotificationService.scheduleTaskReminders(newTask);
+    enqueueMutation({ type: 'CREATE_TASK', task: newTask, createdAt: now });
     void triggerSync();
   };
 
@@ -1480,6 +1645,10 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
       recurrenceMode: parsed.recurrenceMode,
       reminders: parsed.reminders ?? [],
       listId: resolvedListId,
+      kanbanColumnId:
+        targetList && !targetList.isGtdSystem
+          ? targetList.kanbanColumns?.[0]?.id ?? 'todo'
+          : null,
       sortOrder: tasks.length + 1,
       createdAt: now,
       updatedAt: now,
@@ -1688,6 +1857,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
         | 'title'
         | 'description'
         | 'listId'
+        | 'kanbanColumnId'
         | 'priority'
         | 'dueDate'
         | 'recurrenceRule'
@@ -1762,6 +1932,12 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
     activeView !== 'completed' &&
     activeView !== 'trash' &&
     activeView !== 'settings';
+
+  const isShowingKanban =
+    appMode === 'tasks' &&
+    Boolean(currentCustomProject) &&
+    viewLayout === 'kanban' &&
+    !isShowingCalendar;
 
   const handleToggleAppMode = (mode: AppNavigationMode) => {
     setAppMode(mode);
@@ -1863,7 +2039,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
             activeViewTitle={activeViewTitle}
             isShowingCalendar={isShowingCalendar}
             viewLayout={viewLayout}
-            onSetViewLayout={setViewLayout}
+            onSetViewLayout={handleSetViewLayout}
             onOpenMobileDrawer={() => setIsMobileDrawerOpen(true)}
             completedCount={completedRootTasks.length}
             onClearCompleted={() => setIsClearCompletedModalOpen(true)}
@@ -1909,7 +2085,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
                 Você está usando a senha temporária inicial. Defina sua senha definitiva em Configurações.
               </span>
             </div>
-            <span className="text-[11px] font-semibold underline shrink-0 text-indigo-300">
+            <span className="text-xs font-semibold underline shrink-0 text-indigo-300">
               Alterar agora
             </span>
           </button>
@@ -1938,7 +2114,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
                 de compartilhamento.
               </span>
             </div>
-            <span className="text-[11px] font-semibold underline shrink-0 text-cyan-300">
+            <span className="text-xs font-semibold underline shrink-0 text-cyan-300">
               Ver convites
             </span>
           </button>
@@ -1960,7 +2136,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
                 Sincronização automática assim que reconectar.
               </span>
             </div>
-            <span className="text-[11px] font-semibold underline shrink-0 hover:text-amber-200">
+            <span className="text-xs font-semibold underline shrink-0 hover:text-amber-200">
               Reconectar
             </span>
           </div>
@@ -1982,7 +2158,11 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
         )}
 
         {/* Conteúdo Central */}
-        <section className="flex-1 min-h-0 native-scroll-container bg-zinc-950 px-4 py-3 pb-4">
+        <section
+          className={`flex-1 min-h-0 bg-zinc-950 px-4 py-3 pb-4 ${
+            isShowingKanban ? 'overflow-hidden flex flex-col min-w-0' : 'native-scroll-container'
+          }`}
+        >
           {activeView === 'settings' ? (
             <SettingsView
               user={user}
@@ -2082,6 +2262,23 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
               }}
               onCreateProject={() => setIsNewProjectModalOpen(true)}
             />
+          ) : isShowingKanban && currentCustomProject ? (
+            <KanbanBoard
+              project={currentCustomProject}
+              tasks={filteredRootTasks}
+              selectedTaskId={selectedTaskId}
+              onSelectTask={(t) => setSelectedTaskId(t.id)}
+              onToggleStatus={handleToggleStatus}
+              onMoveTaskToColumn={handleMoveTaskToColumn}
+              onCreateTaskInColumn={handleCreateTaskInColumn}
+              onUpdateColumns={(nextCols, deletedColId) =>
+                handleUpdateProjectColumns(
+                  currentCustomProject,
+                  nextCols,
+                  deletedColId
+                )
+              }
+            />
           ) : (
             <TaskList
               activeView={activeView}
@@ -2127,6 +2324,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
         onClose={() => setSelectedTaskId(null)}
         listMap={listMap}
         listSelectOptions={listSelectOptions}
+        isKanbanView={isShowingKanban}
         onUpdateTask={handleUpdateTask}
         onToggleStatus={handleToggleStatus}
         onDeleteTask={(t) => setTaskToDelete(t)}

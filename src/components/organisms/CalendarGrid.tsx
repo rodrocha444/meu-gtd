@@ -31,7 +31,7 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({
         {WEEKDAY_NAMES_SHORT.map((dayName) => (
           <div
             key={dayName}
-            className="py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-zinc-400"
+            className="py-2 text-center text-xs font-semibold uppercase tracking-wider text-zinc-400"
           >
             {dayName}
           </div>

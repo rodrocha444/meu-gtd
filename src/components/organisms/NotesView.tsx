@@ -403,18 +403,18 @@ export const NotesView: React.FC<NotesViewProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
+            aria-label={
+              currentFolder
+                ? `Criar subpasta dentro de ${currentFolder.name}`
+                : 'Criar pasta no diretório raiz'
+            }
             onClick={() => {
               void NativeBridge.hapticLightImpact();
               onCreateFolder(activeFolderId === 'all' ? null : activeFolderId);
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700/80 text-zinc-300 border border-zinc-700/60 text-xs font-semibold transition-all active:scale-95"
-            title={
-              currentFolder
-                ? `Criar subpasta dentro de "${currentFolder.name}"`
-                : 'Criar pasta no diretório raiz'
-            }
+            className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700/80 text-zinc-300 border border-zinc-700/60 text-xs font-semibold transition-all active:scale-95"
           >
-            <FolderPlus className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <FolderPlus className="w-4 h-4 text-amber-400 shrink-0" />
             <span className="hidden sm:inline">
               {currentFolder ? 'Nova Subpasta' : 'Nova Pasta'}
             </span>
@@ -422,18 +422,18 @@ export const NotesView: React.FC<NotesViewProps> = ({
 
           <button
             type="button"
+            aria-label={
+              currentFolder
+                ? `Criar anotação dentro de ${currentFolder.name}`
+                : 'Criar anotação no diretório raiz'
+            }
             onClick={() => {
               void NativeBridge.hapticMediumImpact();
               onCreateNote(activeFolderId === 'all' ? null : activeFolderId);
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold shadow-lg shadow-violet-900/20 transition-all active:scale-95"
-            title={
-              currentFolder
-                ? `Criar anotação dentro de "${currentFolder.name}"`
-                : 'Criar anotação no diretório raiz'
-            }
+            className="min-h-11 md:min-h-9 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold shadow-lg shadow-violet-900/20 transition-all active:scale-95"
           >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>Nova Nota</span>
           </button>
         </div>

@@ -18,6 +18,7 @@ interface TaskMetaBadgesProps {
   reminders?: TaskReminder[];
   isOverdue?: boolean;
   shareBadge?: { label: string; variant: ShareBadgeVariant } | null;
+  hideListBadge?: boolean;
 }
 
 export const TaskMetaBadges: React.FC<TaskMetaBadgesProps> = ({
@@ -31,11 +32,14 @@ export const TaskMetaBadges: React.FC<TaskMetaBadgesProps> = ({
   reminders,
   isOverdue = false,
   shareBadge = null,
+  hideListBadge = false,
 }) => (
   <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-    <span className="text-[11px] text-zinc-400 bg-zinc-800/90 px-1.5 py-0.5 rounded">
-      {listName}
-    </span>
+    {!hideListBadge && (
+      <span className="text-xs text-zinc-400 bg-zinc-800/90 px-1.5 py-0.5 rounded">
+        {listName}
+      </span>
+    )}
 
     {shareBadge && (
       <ShareBadge
@@ -55,7 +59,7 @@ export const TaskMetaBadges: React.FC<TaskMetaBadgesProps> = ({
     {hasDescription && (
       <span
         aria-label="Possui anotações"
-        className="text-[11px] px-1.5 py-0.5 rounded font-medium flex items-center gap-1 bg-zinc-800/80 text-zinc-400 border border-zinc-700/50"
+        className="text-xs px-1.5 py-0.5 rounded font-medium flex items-center gap-1 bg-zinc-800/80 text-zinc-400 border border-zinc-700/50"
       >
         <AlignLeft className="w-3 h-3 text-zinc-400" />
         <span>Nota</span>

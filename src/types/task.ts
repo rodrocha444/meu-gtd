@@ -1,4 +1,5 @@
 import type {
+  ProjectViewMode,
   RecurrenceMode,
   ShareAccessRole,
   ShareRole,
@@ -7,6 +8,13 @@ import type {
   TaskPriority,
   TaskStatus,
 } from '../db/schema';
+
+export interface KanbanColumn {
+  id: string;
+  title: string;
+  color: string;
+  sortOrder: number;
+}
 
 export interface ShareMember {
   id: string;
@@ -36,6 +44,8 @@ export interface UIList {
   color: string;
   icon: string;
   isGtdSystem: boolean;
+  viewMode?: ProjectViewMode;
+  kanbanColumns?: KanbanColumn[];
   sortOrder: number;
   createdAt?: number;
   ownerId?: string;
@@ -64,6 +74,7 @@ export interface UITask {
   recurrenceMode: RecurrenceMode;
   reminders?: TaskReminder[];
   listId: string;
+  kanbanColumnId?: string | null;
   sortOrder: number;
   createdAt: number;
   updatedAt: number;

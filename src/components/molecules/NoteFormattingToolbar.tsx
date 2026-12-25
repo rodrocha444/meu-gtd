@@ -231,15 +231,14 @@ export const NoteFormattingToolbar: React.FC<NoteFormattingToolbarProps> = ({
                 key={btn.action}
                 type="button"
                 aria-label={btn.label}
-                title={btn.label}
                 onMouseDown={(e) => {
                   // Previne perda de foco/seleção do editor no desktop
                   e.preventDefault();
                 }}
                 onClick={() => handleButtonClick(btn.action)}
-                className="w-8 h-8 flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 active:scale-95 transition-all shrink-0 cursor-pointer"
+                className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 active:scale-95 transition-all shrink-0 cursor-pointer"
               >
-                <Icon className="w-3.5 h-3.5 pointer-events-none" />
+                <Icon className="w-4 h-4 pointer-events-none" />
               </button>
             );
           })}

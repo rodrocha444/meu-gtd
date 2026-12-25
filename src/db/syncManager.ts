@@ -90,6 +90,7 @@ export function reconcileTasksWithLocal(
         recurrenceMode: remote.recurrenceMode,
         reminders: remote.reminders ?? [],
         listId: remote.listId,
+        kanbanColumnId: remote.kanbanColumnId ?? null,
         sortOrder: remote.sortOrder,
         createdAt: remote.createdAt,
         updatedAt: remote.updatedAt,

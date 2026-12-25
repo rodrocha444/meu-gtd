@@ -156,7 +156,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
 
       {/* Ação Rápida: Excluir Tarefa (apenas proprietário) */}
       {canDelete && (
-        <div className="flex items-center shrink-0 -mt-0.5">
+        <div className="flex items-center shrink-0 -mr-1.5 -my-1">
           <button
             type="button"
             aria-label="Excluir tarefa"
@@ -165,7 +165,7 @@ export const TaskRow: React.FC<TaskRowProps> = ({
               void NativeBridge.hapticLightImpact();
               onDelete(task);
             }}
-            className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+            className="min-w-10 min-h-10 md:min-w-8 md:min-h-8 flex items-center justify-center rounded-xl text-zinc-500 hover:text-red-400 hover:bg-red-500/10 active:scale-95 transition-all touch-hit-expand"
           >
             <Trash2 className="w-4 h-4" />
           </button>

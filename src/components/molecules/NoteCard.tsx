@@ -97,25 +97,25 @@ export const NoteCard: React.FC<NoteCardProps> = ({
               )}
             </div>
             {contentSnippet ? (
-              <p className="text-[11px] sm:text-xs text-zinc-400 truncate">
+              <p className="text-xs sm:text-xs text-zinc-400 truncate">
                 {contentSnippet}
               </p>
             ) : (
-              <p className="text-[11px] text-zinc-600 italic">Vazia</p>
+              <p className="text-xs text-zinc-600 italic">Vazia</p>
             )}
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {totalChecklist > 0 && (
-            <span className="inline-flex items-center gap-1 text-[10px] text-zinc-400 bg-zinc-800/80 px-1.5 py-0.5 rounded-md border border-zinc-700/50">
+            <span className="inline-flex items-center gap-1 text-2xs text-zinc-400 bg-zinc-800/80 px-1.5 py-0.5 rounded-md border border-zinc-700/50">
               <CheckSquare className="w-3 h-3 text-violet-400" />
               <span>
                 {completedChecklist}/{totalChecklist}
               </span>
             </span>
           )}
-          <span className="text-[10px] sm:text-[11px] text-zinc-500 whitespace-nowrap">
+          <span className="text-2xs sm:text-xs text-zinc-500 whitespace-nowrap">
             {formatRelativeDate(note.updatedAt)}
           </span>
 
@@ -204,7 +204,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
 
         {/* Badge de progresso do checklist */}
         {totalChecklist > 0 && (
-          <span className="absolute -bottom-1 -right-1.5 inline-flex items-center gap-0.5 px-1 py-0.2 rounded-full text-[9px] font-bold bg-zinc-900/95 border border-zinc-700/80 text-violet-300 shadow">
+          <span className="absolute -bottom-1 -right-1.5 inline-flex items-center gap-0.5 px-1 py-0.2 rounded-full text-2xs font-bold bg-zinc-900/95 border border-zinc-700/80 text-violet-300 shadow">
             <CheckSquare className="w-2.5 h-2.5 text-violet-400" />
             <span>
               {completedChecklist}/{totalChecklist}
@@ -218,7 +218,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({
         <h4 className="font-medium text-xs sm:text-sm text-zinc-200 group-hover:text-white transition-colors line-clamp-2 w-full break-words text-center leading-tight">
           {note.title || 'Sem título'}
         </h4>
-        <div className="flex items-center justify-center gap-1 text-[10px] text-zinc-500 group-hover:text-zinc-400 truncate w-full text-center mt-0.5">
+        <div className="flex items-center justify-center gap-1 text-2xs text-zinc-500 group-hover:text-zinc-400 truncate w-full text-center mt-0.5">
           <span>{formatRelativeDate(note.updatedAt)}</span>
         </div>
       </div>

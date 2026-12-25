@@ -67,7 +67,7 @@ export const BuildInfo: React.FC<BuildInfoProps> = ({
 
   return (
     <div
-      className={`text-[10px] text-zinc-500 font-mono tracking-tight select-none ${className}`}
+      className={`text-2xs text-zinc-500 font-mono tracking-tight select-none ${className}`}
     >
       <span>Atualizado: {formattedDate}</span>
       {showCommit && commitHash ? (

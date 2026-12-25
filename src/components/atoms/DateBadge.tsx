@@ -11,7 +11,7 @@ export const DateBadge: React.FC<DateBadgeProps> = ({
   variant = 'due',
   size = 'xs',
 }) => {
-  const sizeClass = size === 'sm' ? 'text-xs px-2 py-0.5' : 'text-[11px] px-1.5 py-0.5';
+  const sizeClass = size === 'sm' ? 'text-xs px-2 py-0.5' : 'text-xs px-1.5 py-0.5';
   let colorClass = 'text-amber-400/90 bg-amber-500/10';
 
   if (variant === 'completed') {

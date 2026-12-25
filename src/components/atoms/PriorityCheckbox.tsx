@@ -36,8 +36,8 @@ export const PriorityCheckbox: React.FC<PriorityCheckboxProps> = ({
         if (disabled) return;
         onToggle();
       }}
-      className={`${sizeClass} rounded-md border-2 flex items-center justify-center shrink-0 transition-all ${
-        disabled ? 'opacity-50 cursor-not-allowed' : ''
+      className={`${sizeClass} rounded-md border-2 flex items-center justify-center shrink-0 transition-all touch-hit-expand active:scale-90 ${
+        disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
       } ${
         status === 'completed' ? pMeta.checkboxBgActive : pMeta.checkboxBorder
       }`}

@@ -47,7 +47,7 @@ export const FutureTasksSection: React.FC<FutureTasksSectionProps> = ({
             <Clock className="w-3 h-3" />
           </div>
           <span className="truncate">Ações Futuras ({futureTasks.length})</span>
-          <span className="text-[10px] font-normal text-zinc-400 px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 shrink-0">
+          <span className="text-2xs font-normal text-zinc-400 px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 shrink-0">
             &gt; 10 dias
           </span>
         </div>

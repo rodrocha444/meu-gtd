@@ -51,6 +51,15 @@ export interface TaskReminderDTO {
   label?: string;
 }
 
+export type ProjectViewModeDTO = 'list' | 'kanban';
+
+export interface KanbanColumnDTO {
+  id: string;
+  title: string;
+  color: string;
+  sortOrder: number;
+}
+
 export interface TaskDTO {
   id: string;
   title: string;
@@ -63,6 +72,7 @@ export interface TaskDTO {
   recurrenceMode: 'fixed' | 'after_completion';
   reminders?: TaskReminderDTO[];
   listId: string;
+  kanbanColumnId?: string | null;
   sortOrder: number;
   createdAt: number;
   updatedAt: number;
@@ -83,6 +93,8 @@ export interface ListDTO {
   color: string;
   icon: string;
   isGtdSystem: boolean;
+  viewMode?: ProjectViewModeDTO;
+  kanbanColumns?: KanbanColumnDTO[];
   sortOrder: number;
   createdAt?: number;
   ownerId?: string;
@@ -141,6 +153,19 @@ export type SyncMutationDTO =
       deletedAt: number;
     }
   | { id: string; type: 'CREATE_LIST'; list: ListDTO; createdAt: number }
+  | {
+      id: string;
+      type: 'UPDATE_LIST';
+      listId: string;
+      ownerId?: string;
+      updates: Partial<
+        Pick<
+          ListDTO,
+          'name' | 'color' | 'icon' | 'viewMode' | 'kanbanColumns' | 'sortOrder'
+        >
+      >;
+      updatedAt: number;
+    }
   | { id: string; type: 'DELETE_LIST'; listId: string; deletedAt: number }
   | { id: string; type: 'CREATE_NOTE'; note: NoteDTO; createdAt: number }
   | {

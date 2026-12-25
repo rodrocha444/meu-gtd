@@ -70,14 +70,14 @@ export const CalendarAgendaItem: React.FC<CalendarAgendaItemProps> = ({
             {task.title}
           </span>
           {isProjected && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-medium shrink-0 mt-0.5">
+            <span className="text-2xs px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-medium shrink-0 mt-0.5">
               Ocorrência futura
             </span>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 mt-1">
-          <span className="text-[10px] text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800">
+          <span className="text-2xs text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800">
             {resolvedListName}
           </span>
 
@@ -97,7 +97,7 @@ export const CalendarAgendaItem: React.FC<CalendarAgendaItemProps> = ({
 
           {recLabel && (
             <span
-              className={`text-[10px] px-1.5 py-0.5 rounded font-medium flex items-center gap-1 border ${
+              className={`text-2xs px-1.5 py-0.5 rounded font-medium flex items-center gap-1 border ${
                 task.recurrenceMode === 'after_completion'
                   ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
                   : 'bg-indigo-500/10 text-indigo-300 border-indigo-500/25'
@@ -111,7 +111,7 @@ export const CalendarAgendaItem: React.FC<CalendarAgendaItemProps> = ({
           {task.description.trim().length > 0 && (
             <span
               aria-label="Possui anotações"
-              className="text-[10px] px-1.5 py-0.5 rounded font-medium flex items-center gap-1 bg-zinc-900 text-zinc-400 border border-zinc-800"
+              className="text-2xs px-1.5 py-0.5 rounded font-medium flex items-center gap-1 bg-zinc-900 text-zinc-400 border border-zinc-800"
             >
               <AlignLeft className="w-2.5 h-2.5 text-zinc-400" />
               <span>Nota</span>
@@ -127,7 +127,7 @@ export const CalendarAgendaItem: React.FC<CalendarAgendaItemProps> = ({
       </div>
 
       {onDelete && canDelete && (
-        <div className="flex items-center shrink-0 -mt-0.5">
+        <div className="flex items-center shrink-0 -mr-1.5 -my-1">
           <button
             type="button"
             aria-label="Excluir tarefa"
@@ -136,7 +136,7 @@ export const CalendarAgendaItem: React.FC<CalendarAgendaItemProps> = ({
               void NativeBridge.hapticLightImpact();
               onDelete(task);
             }}
-            className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors shrink-0"
+            className="min-w-10 min-h-10 md:min-w-8 md:min-h-8 flex items-center justify-center rounded-xl text-zinc-500 hover:text-red-400 hover:bg-red-500/10 active:scale-95 transition-all shrink-0 touch-hit-expand"
           >
             <Trash2 className="w-4 h-4" />
           </button>

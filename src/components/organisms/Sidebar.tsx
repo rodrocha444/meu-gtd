@@ -250,7 +250,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span className="truncate flex-1 text-left">{item.label}</span>
                       {count > 0 && (
                         <span
-                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                          className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
                             hasInvites
                               ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/35'
                               : 'text-zinc-400 bg-zinc-800/80'
@@ -294,7 +294,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       void NativeBridge.hapticLightImpact();
                       onSelectView('projects');
                     }}
-                    className={`flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider transition-colors truncate ${
+                    className={`flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider transition-colors truncate ${
                       activeView === 'projects'
                         ? 'text-pink-400 font-bold'
                         : 'text-zinc-500 hover:text-zinc-300'
@@ -303,7 +303,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <span>Projetos GTD</span>
                     {customProjects.length > 0 && (
-                      <span className="text-[10px] font-normal text-zinc-600">
+                      <span className="text-2xs font-normal text-zinc-600">
                         ({customProjects.length})
                       </span>
                     )}
@@ -372,7 +372,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <Users className="w-3 h-3 text-cyan-400 shrink-0" />
                           )}
                           {count > 0 && (
-                            <span className="text-[11px] text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
+                            <span className="text-xs text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
                               {count}
                             </span>
                           )}
@@ -384,7 +384,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                 {sharedProjects.length > 0 && sidebarOpen && (
                   <div className="pt-2 pb-1 px-3">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-cyan-400/80">
+                    <span className="text-2xs font-semibold uppercase tracking-wider text-cyan-400/80">
                       Compartilhadas comigo ({sharedProjects.length})
                     </span>
                   </div>
@@ -416,7 +416,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <span className="truncate flex-1 text-left">{project.name}</span>
                           <Users className="w-3 h-3 text-cyan-400 shrink-0" />
                           {count > 0 && (
-                            <span className="text-[11px] text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
+                            <span className="text-xs text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
                               {count}
                             </span>
                           )}
@@ -427,7 +427,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 })}
 
                 {sidebarOpen && customProjects.length === 0 && (
-                  <p className="px-3 py-2 text-[11px] text-zinc-500 italic">
+                  <p className="px-3 py-2 text-xs text-zinc-500 italic">
                     Nenhum projeto criado
                   </p>
                 )}
@@ -474,7 +474,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <>
                   <span className="truncate flex-1 text-left">Todas as Anotações</span>
                   {totalNotesCount > 0 && (
-                    <span className="text-[11px] text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
+                    <span className="text-xs text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
                       {totalNotesCount}
                     </span>
                   )}
@@ -499,7 +499,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <>
                   <span className="truncate flex-1 text-left">Lixeira</span>
                   {trashNotesCount !== undefined && trashNotesCount > 0 && (
-                    <span className="text-[11px] text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
+                    <span className="text-xs text-zinc-400 font-semibold px-2 py-0.5 rounded-full bg-zinc-800/80">
                       {trashNotesCount}
                     </span>
                   )}
@@ -512,7 +512,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {/* Cabeçalho da Seção de Pastas */}
             {sidebarOpen ? (
               <div className="pt-2 pb-1 px-3 flex items-center justify-between">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <span className="text-2xs font-semibold uppercase tracking-wider text-zinc-500">
                   Pastas ({noteFolders.length})
                 </span>
                 <button
@@ -613,7 +613,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             })}
 
             {sidebarOpen && noteFolders.length === 0 && (
-              <p className="px-3 py-2 text-[11px] text-zinc-500 italic">
+              <p className="px-3 py-2 text-xs text-zinc-500 italic">
                 Nenhuma pasta criada
               </p>
             )}
@@ -648,7 +648,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="min-w-0 flex-1 text-left">
               <div className="truncate leading-tight">Configurações</div>
               {userEmail && (
-                <div className="text-[10px] text-zinc-500 truncate leading-tight mt-0.5">
+                <div className="text-2xs text-zinc-500 truncate leading-tight mt-0.5">
                   {userEmail}
                 </div>
               )}

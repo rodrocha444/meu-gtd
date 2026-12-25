@@ -35,6 +35,16 @@ Guia conciso de contexto, arquitetura e regras de negócio para agentes de IA e 
 2. **Componentes 100% Personalizáveis (Proibido Componentes Legados da Web):**
    - ❌ **Proibido usar controles nativos legados do browser:** `<select>`, `<option>`, `<input type="date">`, `<input type="time">`, `<input type="color">`, `<input type="number">` com spinners nativos, `alert()`, `confirm()`, `prompt()` ou tooltips nativos via atributo `title`.
    - ✅ **Obrigatório usar componentes customizados (`src/components/ui/`):** `CustomSelect`, `CustomSegmentedControl`, `CustomNumberStepper`, `CustomDatePicker`, `CustomTimePicker`, `CustomRecurrencePicker`, `CustomReminderPicker` (em `CustomControls.tsx`) e modais/sheets próprios (`ConfirmModal`, `NewProjectModal`, `NewFolderModal`, `DatabaseErrorModal`) no tema dark nativo.
+3. **Design System Mobile-First, Tipografia Dinâmica & Alvos de Toque (`src/styles/globals.css`):**
+   - **Escala de Fonte do Dispositivo (Dynamic Type / Android Font Scale):**
+     - `html` usa `font: -apple-system-body` no iOS (`@supports (-webkit-touch-callout: none)`) e `text-size-adjust: auto`, permitindo que `1rem` acompanhe o ajuste de tamanho de texto do sistema operacional (iOS e Android).
+     - ❌ **Proibido usar tamanhos de fonte hardcoded em `px`** (`text-[10px]`, `text-[11px]`, etc.).
+     - ✅ **Obrigatório usar a escala tipográfica em `rem` definida em `@theme`:** `text-2xs` (`0.6875rem`, apenas micro-badges/contadores), `text-xs` (`0.75rem`, metadados/labels), `text-sm` (`0.875rem`, texto secundário/botões), `text-base` (`1rem`, texto principal/inputs), `text-lg` (`1.125rem`), `text-xl` (`1.25rem`).
+     - Inputs mobile usam `font-size: max(1rem, 16px)` para evitar auto-zoom no Safari iOS sem travar o crescimento em fontes grandes.
+   - **Alvos de Toque Mínimos (Apple HIG 44px / Material 48px):**
+     - Todo botão ou elemento clicável no mobile deve ter **área tocável mínima de `44×44px` (`2.75rem`, `min-h-11 min-w-11`)**, podendo compactar no desktop (`md:min-h-9 md:min-w-9`).
+     - Para controles visualmente compactos (ex.: checkboxes, botões inline), aplicar a classe utilitária `.touch-hit-expand` (expansão invisível via `::after` para ≥ 44×44px).
+     - Preferir sempre os átomos padronizados `Button` (`src/components/atoms/Button.tsx`) e `IconButton` (`src/components/atoms/IconButton.tsx`) antes de criar novos botões crus.
 
 ---
 
@@ -57,7 +67,7 @@ src/components/
 
 | Camada          | O que é                                                                         | Exemplos atuais                                                                                                                                                  |
 | --------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Atom**        | Elemento UI indivisível, sem lógica de negócio. Aceita apenas props primitivas. | `PriorityCheckbox`, `DateBadge`, `RecurrenceBadge`, `ReminderBadge`, `ShareBadge`, `NoteFolderBadge`, `EmptyState`, `SheetHandle`, `BuildInfo`                  |
+| **Atom**        | Elemento UI indivisível, sem lógica de negócio. Aceita apenas props primitivas. | `Button`, `IconButton`, `PriorityCheckbox`, `DateBadge`, `RecurrenceBadge`, `ReminderBadge`, `ShareBadge`, `NoteFolderBadge`, `EmptyState`, `SheetHandle`, `BuildInfo` |
 | **Molecule**    | Composição de átomos com lógica de apresentação simples.                        | `TaskRow`, `SwipeableTaskRow`, `SubtaskItem`, `TaskMetaBadges`, `CompletedTasksSection`, `FutureTasksSection`, `NoteCard`, `ProjectCard`, `FolderListItem`, `FolderTile`, `RichMarkdownRenderer`, `SyncStatusButton`, `ShareMemberRow`, `ShareInvitationCard`, `TaskImageGallery`, `ImageViewerModal`, `NLPPreviewPills`, `PasswordInput` |
 | **Organism**    | Seção autônoma com acesso a estado/contexto e lógica de negócio.                | `TaskList`, `QuickCaptureBar`, `Sidebar`, `MobileDrawer`, `MainHeader`, `TaskDetailSheet`, `CalendarGrid`, `CalendarDayPanel`, `ProjectsHub`, `NotesView`, `NoteEditorSheet`, `SharedView`, `ShareModal`, `TrashView`, `SettingsView`, `AuthScreen` |
 | **Template**    | Esqueleto de página (layout puro, sem dados).                                   | Layouts estruturais em `src/components/templates/`                                                                                                               |

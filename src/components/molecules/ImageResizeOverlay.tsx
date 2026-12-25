@@ -167,7 +167,7 @@ export const ImageResizeOverlay: React.FC<ImageResizeOverlayProps> = ({
                   onResize(preset.value);
                   updatePosition();
                 }}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all ${
+                className={`px-2 py-0.5 rounded-md text-xs font-semibold transition-all ${
                   isActive
                     ? 'bg-violet-600 text-white shadow-xs'
                     : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 active:scale-95'

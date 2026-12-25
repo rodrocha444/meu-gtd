@@ -33,7 +33,7 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
             void NativeBridge.hapticLightImpact();
             onCreateProject();
           }}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-lg active:scale-95 transition-all"
+          className="min-h-11 md:min-h-9 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs sm:text-sm font-semibold text-white shadow-lg active:scale-95 transition-all"
         >
           <FolderPlus className="w-4 h-4" />
           <span>Novo Projeto</span>

@@ -1,9 +1,11 @@
 import type {
   AuthContext,
   Env,
+  KanbanColumnDTO,
   ListDTO,
   NoteDTO,
   NoteFolderDTO,
+  ProjectViewModeDTO,
   ShareAccessRoleDTO,
   SyncMutationDTO,
   TaskDTO,
@@ -29,6 +31,33 @@ function sanitizeStatus(status: unknown): 'pending' | 'completed' {
 
 function sanitizeRecurrenceMode(mode: unknown): 'fixed' | 'after_completion' {
   return mode === 'after_completion' ? 'after_completion' : 'fixed';
+}
+
+function sanitizeViewMode(mode: unknown): ProjectViewModeDTO {
+  return mode === 'kanban' ? 'kanban' : 'list';
+}
+
+function parseKanbanColumns(raw: unknown): KanbanColumnDTO[] | undefined {
+  if (typeof raw !== 'string' || !raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    const cols: KanbanColumnDTO[] = [];
+    for (let i = 0; i < parsed.length; i++) {
+      const item = parsed[i];
+      if (item && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string') {
+        cols.push({
+          id: item.id,
+          title: item.title,
+          color: typeof item.color === 'string' ? item.color : '#6366f1',
+          sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : i,
+        });
+      }
+    }
+    return cols.length > 0 ? cols : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function mapTaskRow(
@@ -70,6 +99,7 @@ function mapTaskRow(
     recurrenceMode: sanitizeRecurrenceMode(t.recurrence_mode),
     reminders,
     listId: String(t.list_id ?? 'inbox'),
+    kanbanColumnId: t.kanban_column_id ? String(t.kanban_column_id) : null,
     sortOrder: parseSafeNumber(t.sort_order) ?? 0,
     createdAt,
     updatedAt,
@@ -110,14 +140,14 @@ export async function handleSyncPull(
     notesRes,
   ] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT l.id, l.name, l.color, l.icon, l.is_gtd_system, l.sort_order, l.created_at,
+      `SELECT l.id, l.name, l.color, l.icon, l.is_gtd_system, l.view_mode, l.kanban_columns, l.sort_order, l.created_at,
               (SELECT COUNT(*) FROM list_shares ls WHERE ls.owner_id = l.user_id AND ls.list_id = l.id) AS share_count
        FROM lists l
        WHERE l.user_id = ?
        ORDER BY l.sort_order ASC`
     ).bind(userId),
     env.DB.prepare(
-      `SELECT l.id, l.name, l.color, l.icon, l.is_gtd_system, l.sort_order, l.created_at,
+      `SELECT l.id, l.name, l.color, l.icon, l.is_gtd_system, l.view_mode, l.kanban_columns, l.sort_order, l.created_at,
               ls.id AS share_id, ls.owner_id, ls.role AS access_role, u.email AS owner_email,
               (SELECT COUNT(*) FROM list_shares ls2 WHERE ls2.owner_id = l.user_id AND ls2.list_id = l.id) AS share_count
        FROM list_shares ls
@@ -128,7 +158,7 @@ export async function handleSyncPull(
     ).bind(userId),
     env.DB.prepare(
       `SELECT t.id, t.title, t.description, t.status, t.priority, t.is_pinned, t.due_date,
-              t.recurrence_rule, t.recurrence_mode, t.reminders, t.list_id,
+              t.recurrence_rule, t.recurrence_mode, t.reminders, t.list_id, t.kanban_column_id,
               t.sort_order, t.created_at, t.updated_at, t.completed_at, t.deleted_at,
               (SELECT COUNT(*) FROM task_shares ts WHERE ts.owner_id = t.user_id AND ts.task_id = t.id) AS share_count
        FROM tasks t
@@ -137,7 +167,7 @@ export async function handleSyncPull(
     ).bind(userId),
     env.DB.prepare(
       `SELECT t.id, t.title, t.description, t.status, t.priority, t.is_pinned, t.due_date,
-              t.recurrence_rule, t.recurrence_mode, t.reminders, t.list_id,
+              t.recurrence_rule, t.recurrence_mode, t.reminders, t.list_id, t.kanban_column_id,
               t.sort_order, t.created_at, t.updated_at, t.completed_at, t.deleted_at,
               ls.owner_id, ls.role AS access_role, ls.id AS share_id,
               u.email AS owner_email, l.name AS shared_list_name
@@ -150,7 +180,7 @@ export async function handleSyncPull(
     ).bind(userId),
     env.DB.prepare(
       `SELECT t.id, t.title, t.description, t.status, t.priority, t.is_pinned, t.due_date,
-              t.recurrence_rule, t.recurrence_mode, t.reminders, t.list_id,
+              t.recurrence_rule, t.recurrence_mode, t.reminders, t.list_id, t.kanban_column_id,
               t.sort_order, t.created_at, t.updated_at, t.completed_at, t.deleted_at,
               ts.owner_id, ts.role AS access_role, ts.id AS share_id,
               u.email AS owner_email, l.name AS shared_list_name
@@ -184,6 +214,8 @@ export async function handleSyncPull(
     color: String(l.color ?? '#6366f1'),
     icon: String(l.icon ?? 'inbox'),
     isGtdSystem: Boolean(l.is_gtd_system),
+    viewMode: sanitizeViewMode(l.view_mode),
+    kanbanColumns: parseKanbanColumns(l.kanban_columns),
     sortOrder: parseSafeNumber(l.sort_order) ?? 0,
     createdAt: parseSafeNumber(l.created_at) ?? now,
     ownerId: userId,
@@ -204,6 +236,8 @@ export async function handleSyncPull(
       color: String(l.color ?? '#6366f1'),
       icon: String(l.icon ?? 'folder'),
       isGtdSystem: false,
+      viewMode: sanitizeViewMode(l.view_mode),
+      kanbanColumns: parseKanbanColumns(l.kanban_columns),
       sortOrder: parseSafeNumber(l.sort_order) ?? 0,
       createdAt: parseSafeNumber(l.created_at) ?? now,
       ownerId: String(l.owner_id),
@@ -386,9 +420,9 @@ async function mutationToStatements(
           .prepare(
             `INSERT OR REPLACE INTO tasks (
               user_id, id, title, description, status, priority, is_pinned, due_date,
-              recurrence_rule, recurrence_mode, reminders, list_id,
+              recurrence_rule, recurrence_mode, reminders, list_id, kanban_column_id,
               sort_order, created_at, updated_at, completed_at, deleted_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .bind(
             targetOwnerId,
@@ -405,6 +439,7 @@ async function mutationToStatements(
               ? JSON.stringify(task.reminders)
               : null,
             task.listId || 'inbox',
+            task.kanbanColumnId ?? null,
             task.sortOrder ?? 0,
             task.createdAt,
             task.updatedAt,
@@ -534,6 +569,10 @@ async function mutationToStatements(
         setClauses.push('list_id = ?');
         setArgs.push(updates.listId);
       }
+      if (updates.kanbanColumnId !== undefined) {
+        setClauses.push('kanban_column_id = ?');
+        setArgs.push(updates.kanbanColumnId !== null ? updates.kanbanColumnId : null);
+      }
       if (updates.sortOrder !== undefined) {
         setClauses.push('sort_order = ?');
         setArgs.push(updates.sortOrder);
@@ -587,8 +626,8 @@ async function mutationToStatements(
         db
           .prepare(
             `INSERT OR REPLACE INTO lists (
-              user_id, id, name, color, icon, is_gtd_system, sort_order, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+              user_id, id, name, color, icon, is_gtd_system, view_mode, kanban_columns, sort_order, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .bind(
             userId,
@@ -597,9 +636,74 @@ async function mutationToStatements(
             list.color ?? '#6366f1',
             list.icon ?? 'folder',
             list.isGtdSystem ? 1 : 0,
+            sanitizeViewMode(list.viewMode),
+            list.kanbanColumns && list.kanbanColumns.length > 0
+              ? JSON.stringify(list.kanbanColumns)
+              : null,
             list.sortOrder ?? 0,
             mutation.createdAt
           )
+      );
+      break;
+    }
+
+    case 'UPDATE_LIST': {
+      const { listId, updates } = mutation;
+      const targetOwnerId = mutation.ownerId || userId;
+      const isSharedWrite = targetOwnerId !== userId;
+
+      if (isSharedWrite) {
+        const hasListEditor = Boolean(
+          access?.editorLists.has(`${targetOwnerId}:${listId}`)
+        );
+        if (!hasListEditor) {
+          return { statements: [], skipped: true };
+        }
+      }
+
+      const setClauses: string[] = [];
+      const setArgs: unknown[] = [];
+
+      if (!isSharedWrite && updates.name !== undefined) {
+        setClauses.push('name = ?');
+        setArgs.push(updates.name);
+      }
+      if (!isSharedWrite && updates.color !== undefined) {
+        setClauses.push('color = ?');
+        setArgs.push(updates.color);
+      }
+      if (!isSharedWrite && updates.icon !== undefined) {
+        setClauses.push('icon = ?');
+        setArgs.push(updates.icon);
+      }
+      if (updates.viewMode !== undefined) {
+        setClauses.push('view_mode = ?');
+        setArgs.push(sanitizeViewMode(updates.viewMode));
+      }
+      if (updates.kanbanColumns !== undefined) {
+        setClauses.push('kanban_columns = ?');
+        setArgs.push(
+          updates.kanbanColumns && updates.kanbanColumns.length > 0
+            ? JSON.stringify(updates.kanbanColumns)
+            : null
+        );
+      }
+      if (!isSharedWrite && updates.sortOrder !== undefined) {
+        setClauses.push('sort_order = ?');
+        setArgs.push(updates.sortOrder);
+      }
+
+      if (setClauses.length === 0) {
+        return { statements: [], skipped: isSharedWrite };
+      }
+
+      setArgs.push(targetOwnerId, listId);
+      statements.push(
+        db
+          .prepare(
+            `UPDATE lists SET ${setClauses.join(', ')} WHERE user_id = ? AND id = ?`
+          )
+          .bind(...setArgs)
       );
       break;
     }
@@ -817,7 +921,8 @@ export async function handleSyncPush(
   const needsSharedAccessCheck = typedMutations.some(
     (m) =>
       (m.type === 'CREATE_TASK' && m.task.ownerId && m.task.ownerId !== userId) ||
-      (m.type === 'UPDATE_TASK' && m.ownerId && m.ownerId !== userId)
+      (m.type === 'UPDATE_TASK' && m.ownerId && m.ownerId !== userId) ||
+      (m.type === 'UPDATE_LIST' && m.ownerId && m.ownerId !== userId)
   );
 
   const access = needsSharedAccessCheck

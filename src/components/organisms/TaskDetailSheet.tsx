@@ -28,6 +28,7 @@ import {
   CustomSelect,
   type CustomSelectOption,
 } from '../ui/CustomControls';
+import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
 import {
   compressAndConvertToBase64,
   pickImageFile,
@@ -37,6 +38,11 @@ import {
   type TaskImageAttachment,
 } from '../../utils/imageUpload';
 import { TaskImageGallery } from '../molecules/TaskImageGallery';
+import { RichMarkdownRenderer } from '../molecules/RichMarkdownRenderer';
+import {
+  resolveProjectKanbanColumns,
+  resolveTaskKanbanColumnId,
+} from '../../utils/kanban';
 import type { UIList, UITask, TaskReminder } from '../../types/task';
 
 interface TaskDetailSheetProps {
@@ -44,6 +50,7 @@ interface TaskDetailSheetProps {
   onClose: () => void;
   listMap: Record<string, UIList>;
   listSelectOptions: CustomSelectOption<string>[];
+  isKanbanView?: boolean;
   onUpdateTask: (
     taskId: string,
     updates: Partial<
@@ -52,6 +59,7 @@ interface TaskDetailSheetProps {
         | 'title'
         | 'description'
         | 'listId'
+        | 'kanbanColumnId'
         | 'priority'
         | 'dueDate'
         | 'recurrenceRule'
@@ -70,6 +78,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
   onClose,
   listMap,
   listSelectOptions,
+  isKanbanView = false,
   onUpdateTask,
   onToggleStatus,
   onDeleteTask,
@@ -82,6 +91,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
   const [attachedImages, setAttachedImages] = useState<TaskImageAttachment[]>([]);
   const attachedImagesRef = useRef<TaskImageAttachment[]>([]);
   const [draftListId, setDraftListId] = useState('inbox');
+  const [draftKanbanColumnId, setDraftKanbanColumnId] = useState<string | null>(null);
   const [draftDueDate, setDraftDueDate] = useState<number | null>(null);
   const [draftRecurrenceRule, setDraftRecurrenceRule] = useState<string | null>(null);
   const [draftRecurrenceMode, setDraftRecurrenceMode] = useState<RecurrenceMode>('fixed');
@@ -101,7 +111,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
     const el = titleTextareaRef.current;
     if (el) {
       el.style.height = 'auto';
-      el.style.height = `${Math.max(el.scrollHeight, 40)}px`;
+      el.style.height = `${Math.max(el.scrollHeight, 32)}px`;
     }
   };
 
@@ -119,6 +129,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
   const draftTitleRef = useRef(draftTitle);
   const draftDescriptionRef = useRef(draftDescription);
   const draftListIdRef = useRef(draftListId);
+  const draftKanbanColumnIdRef = useRef(draftKanbanColumnId);
   const draftDueDateRef = useRef(draftDueDate);
   const draftRecurrenceRuleRef = useRef(draftRecurrenceRule);
   const draftRecurrenceModeRef = useRef(draftRecurrenceMode);
@@ -129,6 +140,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
   useEffect(() => { draftTitleRef.current = draftTitle; }, [draftTitle]);
   useEffect(() => { draftDescriptionRef.current = draftDescription; }, [draftDescription]);
   useEffect(() => { draftListIdRef.current = draftListId; }, [draftListId]);
+  useEffect(() => { draftKanbanColumnIdRef.current = draftKanbanColumnId; }, [draftKanbanColumnId]);
   useEffect(() => { draftDueDateRef.current = draftDueDate; }, [draftDueDate]);
   useEffect(() => { draftRecurrenceRuleRef.current = draftRecurrenceRule; }, [draftRecurrenceRule]);
   useEffect(() => { draftRecurrenceModeRef.current = draftRecurrenceMode; }, [draftRecurrenceMode]);
@@ -141,6 +153,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
       title: string;
       description: string;
       listId: string;
+      kanbanColumnId: string | null;
       dueDate: number | null;
       recurrenceRule: string | null;
       recurrenceMode: RecurrenceMode;
@@ -166,6 +179,10 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
       overrides?.listId !== undefined
         ? overrides.listId
         : draftListIdRef.current;
+    const newKanbanColumnId =
+      overrides?.kanbanColumnId !== undefined
+        ? overrides.kanbanColumnId
+        : draftKanbanColumnIdRef.current;
     const newDueDate =
       overrides?.dueDate !== undefined
         ? overrides.dueDate
@@ -191,6 +208,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
       title: newTitle,
       description: newDescription,
       listId: newListId,
+      kanbanColumnId: newKanbanColumnId,
       dueDate: newDueDate,
       recurrenceRule: newRecurrenceRule,
       recurrenceMode: newRecurrenceMode,
@@ -202,6 +220,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
       updates.title !== selectedTask.title ||
       updates.description !== selectedTask.description ||
       updates.listId !== selectedTask.listId ||
+      (updates.kanbanColumnId ?? null) !== (selectedTask.kanbanColumnId ?? null) ||
       updates.dueDate !== selectedTask.dueDate ||
       updates.recurrenceRule !== selectedTask.recurrenceRule ||
       updates.recurrenceMode !== selectedTask.recurrenceMode ||
@@ -267,6 +286,8 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
       draftDescriptionRef.current = selectedTask.description;
       setDraftListId(selectedTask.listId);
       draftListIdRef.current = selectedTask.listId;
+      setDraftKanbanColumnId(selectedTask.kanbanColumnId ?? null);
+      draftKanbanColumnIdRef.current = selectedTask.kanbanColumnId ?? null;
       setDraftDueDate(selectedTask.dueDate);
       draftDueDateRef.current = selectedTask.dueDate;
       setDraftRecurrenceRule(selectedTask.recurrenceRule);
@@ -374,6 +395,47 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
       selectedTask.status === 'completed' ? 'pending' : 'completed'
     );
   };
+
+  const isTaskShared = Boolean(
+    selectedTask.sharedVia || (selectedTask.shareCount ?? 0) > 0
+  );
+
+  const taskMenuItems: DropdownMenuItem[] = [];
+  if (!isReadOnly) {
+    taskMenuItems.push({
+      id: 'toggle-status',
+      label:
+        selectedTask.status === 'completed'
+          ? 'Reativar tarefa'
+          : 'Concluir tarefa',
+      icon: <Check className="w-4 h-4 stroke-[2.5]" />,
+      variant: 'success',
+      onSelect: handleToggleTaskStatus,
+    });
+  }
+  if (onShareTask) {
+    taskMenuItems.push({
+      id: 'share',
+      label: selectedTask.sharedVia
+        ? 'Membros'
+        : (selectedTask.shareCount ?? 0) > 0
+        ? `Compartilhar (${selectedTask.shareCount})`
+        : 'Compartilhar',
+      icon: <Users className="w-4 h-4" />,
+      variant: isTaskShared ? 'accent' : 'default',
+      onSelect: () => onShareTask(selectedTask),
+    });
+  }
+  if (isOwner) {
+    taskMenuItems.push({
+      id: 'delete',
+      label: 'Excluir tarefa',
+      icon: <Trash2 className="w-4 h-4" />,
+      variant: 'danger',
+      dividerBefore: taskMenuItems.length > 0,
+      onSelect: () => onDeleteTask(selectedTask),
+    });
+  }
 
   // Inserção inteligente de listas dentro da descrição
   const insertListPrefix = (
@@ -655,116 +717,6 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
     }
   };
 
-  // Renderizador nativo de Markdown / Listas para a visualização
-  const renderMarkdownPreview = (
-    text: string,
-    onToggleChecklist?: (lineIndex: number, currentChecked: boolean) => void
-  ) => {
-    if (!text.trim()) {
-      return (
-        <p className="text-xs text-zinc-500 italic">
-          Nenhuma anotação adicionada ainda. Clique em Editar para escrever.
-        </p>
-      );
-    }
-
-    const lines = text.split('\n');
-    return (
-      <div className="space-y-1.5 text-xs text-zinc-200 leading-relaxed font-sans">
-        {lines.map((line, idx) => {
-          // Checklist: `- [ ] ` ou `- [x] `
-          const todoMatch = line.match(/^(\s*)[-*]\s*\[([ xX])\]\s*(.*)$/);
-          if (todoMatch) {
-            const isChecked = (todoMatch[2] ?? '').toLowerCase() === 'x';
-            const content = todoMatch[3] ?? '';
-            return (
-              <div
-                key={idx}
-                className="flex items-start gap-2 py-0.5 cursor-pointer group"
-                onClick={() => onToggleChecklist?.(idx, isChecked)}
-              >
-                <div
-                  className={`mt-0.5 w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                    isChecked
-                      ? 'bg-emerald-500 border-emerald-500 text-zinc-950'
-                      : 'border-zinc-600 group-hover:border-indigo-400 bg-zinc-950/80'
-                  }`}
-                >
-                  {isChecked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                </div>
-                <span
-                  className={
-                    isChecked
-                      ? 'line-through text-zinc-500'
-                      : 'text-zinc-200 group-hover:text-zinc-100'
-                  }
-                >
-                  {content || <span className="text-zinc-600">(item vazio)</span>}
-                </span>
-              </div>
-            );
-          }
-
-          // Bullet list: `- ` ou `* `
-          const bulletMatch = line.match(/^(\s*)[-*]\s+(.*)$/);
-          if (bulletMatch) {
-            return (
-              <div key={idx} className="flex items-start gap-2 py-0.5 pl-1">
-                <span className="text-indigo-400 select-none font-bold">•</span>
-                <span>{bulletMatch[2] ?? ''}</span>
-              </div>
-            );
-          }
-
-          // Numbered list: `1. `, `2. `
-          const orderedMatch = line.match(/^(\s*)(\d+)\.\s+(.*)$/);
-          if (orderedMatch) {
-            return (
-              <div key={idx} className="flex items-start gap-2 py-0.5 pl-1">
-                <span className="text-indigo-400 font-semibold select-none min-w-[1.2rem]">
-                  {orderedMatch[2] ?? '1'}.
-                </span>
-                <span>{orderedMatch[3] ?? ''}</span>
-              </div>
-            );
-          }
-
-          // Imagem Markdown: `![alt](src)`
-          const imgMatch = line.trim().match(/^!\[(.*?)\]\((.*?)\)$/);
-          if (imgMatch) {
-            const alt = imgMatch[1];
-            const src = imgMatch[2];
-            return (
-              <div key={idx} className="my-2 text-center">
-                <img
-                  src={src}
-                  alt={alt}
-                  loading="lazy"
-                  className="rounded-xl max-w-full max-h-80 mx-auto object-contain border border-zinc-800 shadow-md bg-zinc-950/60"
-                />
-                {alt && alt !== 'imagem' && alt !== 'screenshot' && (
-                  <p className="text-[10px] text-zinc-500 mt-0.5 italic">{alt}</p>
-                )}
-              </div>
-            );
-          }
-
-          // Linha em branco
-          if (!line.trim()) {
-            return <div key={idx} className="h-2" />;
-          }
-
-          // Texto regular
-          return (
-            <p key={idx} className="py-0.5">
-              {line}
-            </p>
-          );
-        })}
-      </div>
-    );
-  };
-
   return (
     <>
       <div
@@ -778,83 +730,75 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
           <SheetHandle />
 
           {/* Header do Detalhe */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-xs font-semibold text-zinc-400 truncate">
-                {headerListLabel}
-              </span>
+          <div className="flex items-start justify-between px-4 py-2.5 border-b border-zinc-800 gap-2">
+            <div className="flex-1 min-w-0 pt-1 md:pt-0.5">
+              <textarea
+                ref={(el) => {
+                  titleTextareaRef.current = el;
+                  if (el) {
+                    el.style.height = 'auto';
+                    el.style.height = `${Math.max(el.scrollHeight, 32)}px`;
+                  }
+                }}
+                rows={1}
+                readOnly={isReadOnly}
+                value={draftTitle}
+                onInput={(e) => {
+                  const target = e.currentTarget;
+                  target.style.height = 'auto';
+                  target.style.height = `${Math.max(target.scrollHeight, 32)}px`;
+                }}
+                onChange={(e) => {
+                  if (isReadOnly) return;
+                  setDraftTitle(e.target.value);
+                  draftTitleRef.current = e.target.value;
+                  scheduleDebouncedSave();
+                }}
+                onBlur={() => void flushSave()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void flushSave();
+                    (e.target as HTMLElement).blur();
+                  }
+                }}
+                placeholder="Título da tarefa..."
+                style={{ fieldSizing: 'content' } as React.CSSProperties}
+                className="w-full bg-transparent text-base md:text-lg font-bold text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-indigo-500/50 rounded-lg px-1.5 py-1 -mx-1.5 resize-none break-words whitespace-pre-wrap overflow-y-auto max-h-[25vh] min-h-[32px] leading-snug"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
               {saveStatus === 'saving' && (
-                <span className="flex items-center gap-1 text-[11px] text-zinc-400 shrink-0">
+                <span className="flex items-center gap-1 text-xs text-zinc-400 shrink-0">
                   <RefreshCw className="w-2.5 h-2.5 animate-spin text-indigo-400" />
                   <span className="hidden sm:inline">Salvando...</span>
                 </span>
               )}
               {saveStatus === 'saved' && (
-                <span className="flex items-center gap-1 text-[11px] text-emerald-400/80 shrink-0">
+                <span className="flex items-center gap-1 text-xs text-emerald-400/80 shrink-0">
                   <Check className="w-2.5 h-2.5 text-emerald-400" />
                   <span className="hidden sm:inline">Salvo</span>
                 </span>
               )}
-            </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {/* Botão Compartilhar Tarefa */}
-              {onShareTask && (
-                <button
-                  type="button"
-                  aria-label="Compartilhar tarefa"
-                  onClick={() => {
-                    void NativeBridge.hapticLightImpact();
-                    onShareTask(selectedTask);
-                  }}
-                  className={`p-1.5 rounded-lg border transition-colors ${
-                    selectedTask.sharedVia || (selectedTask.shareCount ?? 0) > 0
-                      ? 'border-cyan-500/35 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
-                      : 'border-zinc-700/60 bg-zinc-800/70 text-zinc-400 hover:text-cyan-300 hover:border-cyan-500/30'
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                </button>
-              )}
-
-              {/* Botão Concluir Tarefa */}
-              {!isReadOnly && (
-                <button
-                  type="button"
-                  onClick={handleToggleTaskStatus}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition-colors ${
-                    selectedTask.status === 'completed'
-                      ? 'bg-emerald-600/25 text-emerald-300 border-emerald-500/40 hover:bg-emerald-600/35'
-                      : 'bg-zinc-800/70 text-zinc-400 border-zinc-700/60 hover:text-emerald-400 hover:border-emerald-500/30'
-                  }`}
-                >
-                  <Check className="w-3 h-3 stroke-[2.5]" />
-                  <span>{selectedTask.status === 'completed' ? 'Concluída' : 'Concluir'}</span>
-                </button>
-              )}
-
-              {/* Botão Excluir Tarefa (apenas proprietário) */}
-              {isOwner && (
-                <button
-                  type="button"
-                  aria-label="Excluir tarefa"
-                  onClick={() => {
-                    void NativeBridge.hapticLightImpact();
-                    onDeleteTask(selectedTask);
-                  }}
-                  className="p-1.5 rounded-lg border border-zinc-700/60 bg-zinc-800/70 text-zinc-400 hover:text-red-400 hover:bg-red-500/15 hover:border-red-500/30 transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+              {/* Menu Unificado de Ações da Tarefa */}
+              {taskMenuItems.length > 0 && (
+                <DropdownMenu
+                  items={taskMenuItems}
+                  ariaLabel={`Opções da tarefa ${selectedTask.title}`}
+                  triggerVariant="surface"
+                  showIndicator={isTaskShared}
+                />
               )}
 
               <button
                 type="button"
                 aria-label="Fechar detalhes"
                 onClick={handleClose}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800"
+                className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 active:scale-95 transition-all"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
           </div>
@@ -881,45 +825,11 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
               </div>
             )}
 
-            {/* Título Editável + Notas */}
+            {/* Descrição / Notas */}
             <div>
-              <textarea
-                ref={(el) => {
-                  titleTextareaRef.current = el;
-                  if (el) {
-                    el.style.height = 'auto';
-                    el.style.height = `${Math.max(el.scrollHeight, 40)}px`;
-                  }
-                }}
-                rows={1}
-                readOnly={isReadOnly}
-                value={draftTitle}
-                onInput={(e) => {
-                  const target = e.currentTarget;
-                  target.style.height = 'auto';
-                  target.style.height = `${Math.max(target.scrollHeight, 40)}px`;
-                }}
-                onChange={(e) => {
-                  if (isReadOnly) return;
-                  setDraftTitle(e.target.value);
-                  draftTitleRef.current = e.target.value;
-                  scheduleDebouncedSave();
-                }}
-                onBlur={() => void flushSave()}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    void flushSave();
-                    (e.target as HTMLElement).blur();
-                  }
-                }}
-                placeholder="Título da tarefa..."
-                style={{ fieldSizing: 'content' } as React.CSSProperties}
-                className="w-full bg-transparent text-lg md:text-xl font-bold text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-indigo-500/50 rounded-lg px-2 py-1.5 -mx-2 resize-none break-words whitespace-pre-wrap overflow-y-auto max-h-[35vh] min-h-[40px] leading-snug"
-              />
-              <div className="mt-2.5">
+              <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1">
                     <AlignLeft className="w-3 h-3 text-zinc-400" />
                     <span>Descrição / Notas</span>
                   </span>
@@ -930,13 +840,13 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                       <button
                         type="button"
                         onClick={() => setIsPreviewMode((v) => !v)}
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium border flex items-center gap-1 transition-colors ${
+                        className={`min-h-9 md:min-h-7 px-2.5 py-1 rounded-lg text-xs font-medium border flex items-center gap-1.5 transition-all active:scale-95 touch-hit-expand ${
                           isPreviewMode
                             ? 'bg-indigo-600/20 text-indigo-300 border-indigo-500/40'
                             : 'bg-zinc-800/60 text-zinc-400 border-zinc-700/60 hover:text-zinc-200'
                         }`}
                       >
-                        {isPreviewMode ? <Edit3 className="w-2.5 h-2.5" /> : <Eye className="w-2.5 h-2.5" />}
+                        {isPreviewMode ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                         <span>{isPreviewMode ? 'Editar' : 'Ver'}</span>
                       </button>
                     )}
@@ -948,9 +858,9 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                         void NativeBridge.hapticLightImpact();
                         setIsExpandedModalOpen(true);
                       }}
-                      className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-300 border border-indigo-500/30 flex items-center gap-1 transition-colors"
+                      className="min-h-9 md:min-h-7 px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-300 border border-indigo-500/30 flex items-center gap-1.5 transition-all active:scale-95 touch-hit-expand"
                     >
-                      <Maximize2 className="w-2.5 h-2.5" />
+                      <Maximize2 className="w-3.5 h-3.5" />
                       <span>Expandir</span>
                     </button>
                   </div>
@@ -958,64 +868,65 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
 
                 {/* Barra de Ferramentas de Criação de Listas (apenas no modo de edição) */}
                 {!effectivePreviewMode && (
-                  <div className="flex items-center gap-1 mb-1.5 p-1 rounded-lg bg-zinc-950/40 border border-zinc-800/80">
+                  <div className="flex flex-wrap items-center gap-1.5 mb-2 p-1.5 rounded-xl bg-zinc-950/40 border border-zinc-800/80">
                     <button
                       type="button"
+                      aria-label="Inserir Checklist"
                       onClick={() => insertListPrefix('todo', textareaRef)}
-                      className="px-2 py-1 rounded-md text-[11px] font-medium bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700/50 flex items-center gap-1.5 transition-colors"
-                      title="Inserir Checklist (- [ ])"
+                      className="min-h-11 min-w-11 md:min-h-9 md:min-w-9 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700/50 flex items-center justify-center transition-all active:scale-95"
                     >
-                      <CheckSquare className="w-3 h-3 text-emerald-400" />
-                      <span>Checklist</span>
+                      <CheckSquare className="w-4 h-4 text-emerald-400" />
                     </button>
 
                     <button
                       type="button"
+                      aria-label="Inserir Marcadores"
                       onClick={() => insertListPrefix('bullet', textareaRef)}
-                      className="px-2 py-1 rounded-md text-[11px] font-medium bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700/50 flex items-center gap-1.5 transition-colors"
-                      title="Inserir Marcador (- )"
+                      className="min-h-11 min-w-11 md:min-h-9 md:min-w-9 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700/50 flex items-center justify-center transition-all active:scale-95"
                     >
-                      <List className="w-3 h-3 text-indigo-400" />
-                      <span>Marcadores</span>
+                      <List className="w-4 h-4 text-indigo-400" />
                     </button>
 
                     <button
                       type="button"
+                      aria-label="Inserir Lista Numerada"
                       onClick={() => insertListPrefix('ordered', textareaRef)}
-                      className="px-2 py-1 rounded-md text-[11px] font-medium bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700/50 flex items-center gap-1.5 transition-colors"
-                      title="Inserir Lista Numerada (1. )"
+                      className="min-h-11 min-w-11 md:min-h-9 md:min-w-9 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700/50 flex items-center justify-center transition-all active:scale-95"
                     >
-                      <ListOrdered className="w-3 h-3 text-amber-400" />
-                      <span>Numerada</span>
+                      <ListOrdered className="w-4 h-4 text-amber-400" />
                     </button>
 
                     <button
                       type="button"
+                      aria-label="Inserir Imagem"
                       onClick={() => void handleInsertImage()}
-                      className="px-2 py-1 rounded-md text-[11px] font-medium bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700/50 flex items-center gap-1.5 transition-colors"
-                      title="Inserir Imagem (WebP comprimido)"
+                      className="min-h-11 min-w-11 md:min-h-9 md:min-w-9 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-700/50 flex items-center justify-center transition-all active:scale-95"
                     >
-                      <ImageIcon className="w-3 h-3 text-sky-400" />
-                      <span>Imagem</span>
+                      <ImageIcon className="w-4 h-4 text-sky-400" />
                     </button>
                   </div>
                 )}
 
-                {/* Área de Texto ou Pré-visualização com Listas */}
+                {/* Área de Texto ou Pré-visualização Markdown */}
                 {effectivePreviewMode ? (
                   (cleanDescription.trim().length > 0 || attachedImages.length === 0) && (
                     <div
                       onDoubleClick={() => {
                         if (!isReadOnly) setIsPreviewMode(false);
                       }}
-                      className={`w-full bg-zinc-950/70 border border-zinc-800 rounded-xl p-3 text-xs text-zinc-200 overflow-y-auto min-h-[60px] max-h-[220px] ${
-                        isReadOnly ? '' : 'cursor-pointer'
+                      className={`w-full px-3.5 py-3 rounded-r-xl rounded-l-xs bg-zinc-800/35 border-l-2 border-indigo-500/60 text-sm text-zinc-200 leading-relaxed overflow-y-auto max-h-[260px] select-text ${
+                        isReadOnly ? '' : 'cursor-pointer hover:bg-zinc-800/45 transition-colors'
                       }`}
                     >
-                      {renderMarkdownPreview(
-                        cleanDescription,
-                        isReadOnly ? undefined : toggleChecklistLine
-                      )}
+                      <RichMarkdownRenderer
+                        content={cleanDescription}
+                        onToggleChecklist={
+                          isReadOnly
+                            ? undefined
+                            : (lineIndex, newChecked) =>
+                                toggleChecklistLine(lineIndex, !newChecked)
+                        }
+                      />
                     </div>
                   )
                 ) : (
@@ -1050,7 +961,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
 
             {/* Lista / Destino GTD usando CustomSelect (somente proprietário pode mover entre listas) */}
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
                 Lista / Destino GTD
               </label>
               {isOwner ? (
@@ -1066,18 +977,54 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
               ) : (
                 <div className="px-3 py-2.5 rounded-xl bg-zinc-950/60 border border-zinc-800/80 text-xs text-zinc-300 flex items-center justify-between gap-2">
                   <span className="truncate">{headerListLabel}</span>
-                  <span className="text-[10px] text-zinc-500 shrink-0">
+                  <span className="text-2xs text-zinc-500 shrink-0">
                     Gerenciado pelo dono
                   </span>
                 </div>
               )}
             </div>
 
+            {/* Coluna Kanban (exibida apenas quando estiver na visualização Kanban) */}
+            {isKanbanView && (() => {
+              const targetProject = listMap[draftListId];
+              if (!targetProject || targetProject.isGtdSystem) return null;
+              const cols = resolveProjectKanbanColumns(targetProject);
+              const currentColId = resolveTaskKanbanColumnId(
+                { kanbanColumnId: draftKanbanColumnId },
+                cols
+              );
+              const colOptions: CustomSelectOption<string>[] = cols.map((c) => ({
+                value: c.id,
+                label: c.title,
+                dotColor: c.color,
+              }));
+
+              return (
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+                    Coluna do Kanban
+                  </label>
+                  <div className={isReadOnly ? 'opacity-60 pointer-events-none' : ''}>
+                    <CustomSelect<string>
+                      value={currentColId}
+                      options={colOptions}
+                      onChange={(nextColId) => {
+                        if (isReadOnly) return;
+                        setDraftKanbanColumnId(nextColId);
+                        draftKanbanColumnIdRef.current = nextColId;
+                        saveImmediate({ kanbanColumnId: nextColId });
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Campos editáveis (bloqueados quando somente leitura) */}
             <div className={isReadOnly ? 'opacity-60 pointer-events-none space-y-4' : 'space-y-4'}>
               {/* Data de Vencimento / Evento usando CustomDatePicker */}
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
                   Data Agendada / Calendário
                 </label>
                 <CustomDatePicker
@@ -1093,7 +1040,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
 
               {/* Repetições usando CustomRecurrencePicker */}
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
                   Repetição & Recorrência
                 </label>
                 <CustomRecurrencePicker
@@ -1122,7 +1069,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
 
               {/* Lembretes com Antecedência usando CustomReminderPicker */}
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5 flex items-center gap-1.5">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5 flex items-center gap-1.5">
                   <Bell className="w-3.5 h-3.5 text-amber-400" />
                   Lembretes & Notificações
                 </label>
@@ -1154,7 +1101,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
 
               {/* Seletor de Prioridade com Haptics */}
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
                   Prioridade (TickTick Color)
                 </label>
                 <div className="grid grid-cols-4 gap-1.5">
@@ -1211,13 +1158,13 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsPreviewMode((prev) => !prev)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border transition-colors ${
+                  className={`min-h-11 md:min-h-9 px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 border active:scale-95 transition-all ${
                     isPreviewMode
                       ? 'bg-indigo-600/20 text-indigo-300 border-indigo-500/40'
                       : 'bg-zinc-800/80 text-zinc-300 border-zinc-700/60 hover:text-white'
                   }`}
                 >
-                  {isPreviewMode ? <Edit3 className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {isPreviewMode ? <Edit3 className="w-4 h-4 md:w-3.5 md:h-3.5" /> : <Eye className="w-4 h-4 md:w-3.5 md:h-3.5" />}
                   <span>{isPreviewMode ? 'Editar' : 'Visualizar'}</span>
                 </button>
               )}
@@ -1226,9 +1173,9 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                 type="button"
                 aria-label="Minimizar editor"
                 onClick={() => setIsExpandedModalOpen(false)}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+                className="min-w-11 min-h-11 md:min-w-9 md:min-h-9 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 active:scale-95 transition-all"
               >
-                <Minimize2 className="w-4 h-4" />
+                <Minimize2 className="w-5 h-5 md:w-4 md:h-4" />
               </button>
             </div>
           </div>
@@ -1236,49 +1183,45 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
           {/* Barra de Ferramentas com Criadores de Listas (apenas em modo de edição) */}
           {!effectivePreviewMode && (
             <div className="flex items-center justify-between px-4 py-2 border-b border-zinc-800/80 bg-zinc-950/40 gap-2">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
+                  aria-label="Adicionar Checklist"
                   onClick={() => insertListPrefix('todo', expandedTextareaRef)}
-                  className="px-2.5 py-1 rounded-lg text-xs font-medium bg-zinc-800/70 hover:bg-zinc-700/80 text-zinc-300 border border-zinc-700/50 flex items-center gap-1.5 transition-colors"
-                  title="Adicionar Checklist (- [ ])"
+                  className="min-h-11 min-w-11 md:min-h-9 md:min-w-9 rounded-lg bg-zinc-800/70 hover:bg-zinc-700/80 text-zinc-300 border border-zinc-700/50 flex items-center justify-center active:scale-95 transition-all"
                 >
-                  <CheckSquare className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Checklist</span>
+                  <CheckSquare className="w-4 h-4 text-emerald-400" />
                 </button>
 
                 <button
                   type="button"
+                  aria-label="Adicionar Marcadores"
                   onClick={() => insertListPrefix('bullet', expandedTextareaRef)}
-                  className="px-2.5 py-1 rounded-lg text-xs font-medium bg-zinc-800/70 hover:bg-zinc-700/80 text-zinc-300 border border-zinc-700/50 flex items-center gap-1.5 transition-colors"
-                  title="Lista com marcadores (- )"
+                  className="min-h-11 min-w-11 md:min-h-9 md:min-w-9 rounded-lg bg-zinc-800/70 hover:bg-zinc-700/80 text-zinc-300 border border-zinc-700/50 flex items-center justify-center active:scale-95 transition-all"
                 >
-                  <List className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Marcadores</span>
+                  <List className="w-4 h-4 text-indigo-400" />
                 </button>
 
                 <button
                   type="button"
+                  aria-label="Adicionar Lista Numerada"
                   onClick={() => insertListPrefix('ordered', expandedTextareaRef)}
-                  className="px-2.5 py-1 rounded-lg text-xs font-medium bg-zinc-800/70 hover:bg-zinc-700/80 text-zinc-300 border border-zinc-700/50 flex items-center gap-1.5 transition-colors"
-                  title="Lista numerada (1. )"
+                  className="min-h-11 min-w-11 md:min-h-9 md:min-w-9 rounded-lg bg-zinc-800/70 hover:bg-zinc-700/80 text-zinc-300 border border-zinc-700/50 flex items-center justify-center active:scale-95 transition-all"
                 >
-                  <ListOrdered className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Numerada</span>
+                  <ListOrdered className="w-4 h-4 text-amber-400" />
                 </button>
 
                 <button
                   type="button"
+                  aria-label="Inserir Imagem"
                   onClick={() => void handleInsertImage()}
-                  className="px-2.5 py-1 rounded-lg text-xs font-medium bg-zinc-800/70 hover:bg-zinc-700/80 text-zinc-300 border border-zinc-700/50 flex items-center gap-1.5 transition-colors"
-                  title="Inserir Imagem (WebP comprimido)"
+                  className="min-h-11 min-w-11 md:min-h-9 md:min-w-9 rounded-lg bg-zinc-800/70 hover:bg-zinc-700/80 text-zinc-300 border border-zinc-700/50 flex items-center justify-center active:scale-95 transition-all"
                 >
-                  <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Imagem</span>
+                  <ImageIcon className="w-4 h-4 text-sky-400" />
                 </button>
               </div>
 
-              <span className="text-[11px] text-zinc-500 font-medium hidden sm:inline">
+              <span className="text-xs text-zinc-500 font-medium hidden sm:inline">
                 {cleanDescription.split('\n').filter(Boolean).length} linhas
               </span>
             </div>
@@ -1292,14 +1235,19 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
                   onDoubleClick={() => {
                     if (!isReadOnly) setIsPreviewMode(false);
                   }}
-                  className={`max-w-none text-zinc-200 flex-1 ${
+                  className={`max-w-none px-4 py-3.5 rounded-r-2xl rounded-l-xs bg-zinc-800/30 border-l-2 border-indigo-500/60 text-zinc-200 flex-1 select-text ${
                     isReadOnly ? '' : 'cursor-pointer'
                   }`}
                 >
-                  {renderMarkdownPreview(
-                    cleanDescription,
-                    isReadOnly ? undefined : toggleChecklistLine
-                  )}
+                  <RichMarkdownRenderer
+                    content={cleanDescription}
+                    onToggleChecklist={
+                      isReadOnly
+                        ? undefined
+                        : (lineIndex, newChecked) =>
+                            toggleChecklistLine(lineIndex, !newChecked)
+                    }
+                  />
                 </div>
               )
             ) : (
@@ -1333,7 +1281,7 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
           {/* Rodapé do Editor Expandido */}
           <div className="px-5 py-3 border-t border-zinc-800 bg-zinc-950/70 flex items-center justify-between">
             <span className="text-xs text-zinc-500 hidden sm:inline">
-              Dica: <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-[10px] text-zinc-300 border border-zinc-700">Enter</kbd> continua a lista • <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-[10px] text-zinc-300 border border-zinc-700">Tab</kbd> indenta
+              Dica: <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-2xs text-zinc-300 border border-zinc-700">Enter</kbd> continua a lista • <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-2xs text-zinc-300 border border-zinc-700">Tab</kbd> indenta
             </span>
             <div className="flex items-center gap-2.5 ml-auto">
               <button
