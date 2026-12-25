@@ -23,15 +23,21 @@ import type { UINote, UINoteFolder } from '../types/note';
 /**
  * Envia as mutações locais acumuladas para a API Cloudflare Worker / D1 (Push)
  */
-export async function pushPendingMutations(): Promise<number> {
+export async function pushPendingMutations(): Promise<{
+  pushedCount: number;
+  skippedCount: number;
+}> {
   const pending = getPendingMutations();
-  if (pending.length === 0) return 0;
+  if (pending.length === 0) return { pushedCount: 0, skippedCount: 0 };
 
-  await pushMutationsToApi(pending);
+  const response = await pushMutationsToApi(pending);
 
   // Se o envio ocorreu sem erros, remove as mutações processadas da fila
   removeMutations(pending.map((m) => m.id));
-  return pending.length;
+  return {
+    pushedCount: pending.length,
+    skippedCount: response.skippedCount ?? 0,
+  };
 }
 
 /**
@@ -258,6 +264,7 @@ export interface SyncResult {
   success: boolean;
   offline: boolean;
   pushedCount: number;
+  skippedCount?: number;
   lists?: UIList[];
   tasks?: UITask[];
   noteFolders?: UINoteFolder[];
@@ -294,7 +301,7 @@ export async function performFullSync(
   inFlightSyncPromise = (async () => {
     try {
       // 1. PUSH: Envia todas as alterações pendentes da fila para o Worker/D1
-      const pushedCount = await pushPendingMutations();
+      const { pushedCount, skippedCount } = await pushPendingMutations();
 
       // 2. PULL: Baixa versão atualizada da nuvem
       const remote = await pullAllFromApi();
@@ -312,6 +319,7 @@ export async function performFullSync(
         success: true,
         offline: false,
         pushedCount,
+        skippedCount,
         lists: mergedLists,
         tasks: mergedTasks,
         noteFolders: mergedFolders,

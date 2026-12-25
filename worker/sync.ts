@@ -418,11 +418,28 @@ async function mutationToStatements(
       statements.push(
         db
           .prepare(
-            `INSERT OR REPLACE INTO tasks (
+            `INSERT INTO tasks (
               user_id, id, title, description, status, priority, is_pinned, due_date,
               recurrence_rule, recurrence_mode, reminders, list_id, kanban_column_id,
               sort_order, created_at, updated_at, completed_at, deleted_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, id) DO UPDATE SET
+              title = excluded.title,
+              description = excluded.description,
+              status = excluded.status,
+              priority = excluded.priority,
+              is_pinned = excluded.is_pinned,
+              due_date = excluded.due_date,
+              recurrence_rule = excluded.recurrence_rule,
+              recurrence_mode = excluded.recurrence_mode,
+              reminders = excluded.reminders,
+              list_id = excluded.list_id,
+              kanban_column_id = excluded.kanban_column_id,
+              sort_order = excluded.sort_order,
+              updated_at = excluded.updated_at,
+              completed_at = excluded.completed_at,
+              deleted_at = excluded.deleted_at
+            WHERE tasks.updated_at IS NULL OR excluded.updated_at >= tasks.updated_at`
           )
           .bind(
             targetOwnerId,
@@ -498,26 +515,32 @@ async function mutationToStatements(
       const isSharedWrite = targetOwnerId !== userId;
 
       if (isSharedWrite) {
-        const taskMeta = await db
-          .prepare(
-            'SELECT list_id FROM tasks WHERE user_id = ? AND id = ? AND deleted_at IS NULL'
-          )
-          .bind(targetOwnerId, taskId)
-          .first<{ list_id: string }>();
-
-        if (!taskMeta) {
-          return { statements: [], skipped: true };
-        }
-
-        const hasListEditor = Boolean(
-          access?.editorLists.has(`${targetOwnerId}:${taskMeta.list_id}`)
-        );
-        const hasTaskEditor = Boolean(
-          access?.editorTasks.has(`${targetOwnerId}:${taskId}`)
+        const wasCreatedInBatch = Boolean(
+          access?.createdTaskKeys.has(`${targetOwnerId}:${taskId}`)
         );
 
-        if (!hasListEditor && !hasTaskEditor) {
-          return { statements: [], skipped: true };
+        if (!wasCreatedInBatch) {
+          const taskMeta = await db
+            .prepare(
+              'SELECT list_id FROM tasks WHERE user_id = ? AND id = ? AND deleted_at IS NULL'
+            )
+            .bind(targetOwnerId, taskId)
+            .first<{ list_id: string }>();
+
+          if (!taskMeta) {
+            return { statements: [], skipped: true };
+          }
+
+          const hasListEditor = Boolean(
+            access?.editorLists.has(`${targetOwnerId}:${taskMeta.list_id}`)
+          );
+          const hasTaskEditor = Boolean(
+            access?.editorTasks.has(`${targetOwnerId}:${taskId}`)
+          );
+
+          if (!hasListEditor && !hasTaskEditor) {
+            return { statements: [], skipped: true };
+          }
         }
       }
 
@@ -590,11 +613,11 @@ async function mutationToStatements(
         return { statements: [], skipped: isSharedWrite };
       }
 
-      setArgs.push(targetOwnerId, taskId);
+      setArgs.push(targetOwnerId, taskId, updatedAt);
       statements.push(
         db
           .prepare(
-            `UPDATE tasks SET ${setClauses.join(', ')} WHERE user_id = ? AND id = ?`
+            `UPDATE tasks SET ${setClauses.join(', ')} WHERE user_id = ? AND id = ? AND (updated_at IS NULL OR updated_at <= ?)`
           )
           .bind(...setArgs)
       );

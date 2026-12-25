@@ -277,6 +277,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
     return typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'synced';
   });
   const [recurrenceBanner, setRecurrenceBanner] = useState<string | null>(null);
+  const [syncNoticeBanner, setSyncNoticeBanner] = useState<string | null>(null);
   const [dbError, setDbError] = useState<DatabaseErrorInfo | null>(null);
 
   // Modo de Navegação Principal: Tarefas GTD vs Anotações / Rascunhos
@@ -484,9 +485,23 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
           setPendingInvitations(result.pendingInvitations);
           saveInvitationsCache(result.pendingInvitations);
         }
+        if (result.skippedCount && result.skippedCount > 0) {
+          setSyncNoticeBanner(
+            'Algumas alterações em itens compartilhados não puderam ser salvas por falta de permissão de edição. Os dados foram atualizados.'
+          );
+        }
         setSyncState('synced');
         if (isManual) {
           void NativeBridge.hapticSwipeAction();
+        }
+        // Se novas mutações entraram na fila enquanto este sync estava em voo, dispara um follow-up imediato
+        if (
+          getPendingCount() > 0 &&
+          (typeof navigator === 'undefined' || navigator.onLine)
+        ) {
+          window.setTimeout(() => {
+            void triggerSync(false, true);
+          }, 150);
         }
       }
     } catch (err: unknown) {
@@ -553,10 +568,26 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
     };
   }, []);
 
-  // Sincronização automática leve para colaboração (ao retomar foco/aba e polling a cada 30s)
+  const isViewingSharedContext = useMemo(() => {
+    if (activeView === 'shared') return true;
+    const activeList = lists.find((l) => !l.isGtdSystem && l.id === activeView);
+    return Boolean(
+      activeList && (activeList.isSharedWithMe || (activeList.shareCount ?? 0) > 0)
+    );
+  }, [activeView, lists]);
+
+  // Ao abrir um projeto compartilhado ou a aba Compartilhadas, busca novidades de imediato (com throttle leve)
+  useEffect(() => {
+    if (!isViewingSharedContext) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (Date.now() - lastAutoSyncAtRef.current < 4_000) return;
+    void triggerSync(false, true);
+  }, [activeView, isViewingSharedContext]);
+
+  // Sincronização automática leve para colaboração (ao retomar foco/aba e polling adaptativo: 12s em compartilhados, 30s no restante)
   useEffect(() => {
     const AUTO_SYNC_THROTTLE_MS = 10_000;
-    const POLL_INTERVAL_MS = 30_000;
+    const POLL_INTERVAL_MS = isViewingSharedContext ? 12_000 : 30_000;
 
     const syncIfVisible = () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
@@ -598,7 +629,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleFocus);
     };
-  }, []);
+  }, [isViewingSharedContext]);
 
   // Inicializa listeners nativos do Capacitor (Teclado + StatusBar Dark)
   useEffect(() => {
@@ -624,6 +655,13 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
     const timer = window.setTimeout(() => setRecurrenceBanner(null), 4000);
     return () => window.clearTimeout(timer);
   }, [recurrenceBanner]);
+
+  // Auto-oculta o banner de aviso de sincronização compartilhada
+  useEffect(() => {
+    if (!syncNoticeBanner) return;
+    const timer = window.setTimeout(() => setSyncNoticeBanner(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [syncNoticeBanner]);
 
   // Fecha modais e drawer ao pressionar Escape
   useEffect(() => {
@@ -2156,7 +2194,25 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
               type="button"
               aria-label="Fechar aviso"
               onClick={() => setRecurrenceBanner(null)}
-              className="p-1 rounded-lg hover:bg-indigo-500/20 text-indigo-300"
+              className="touch-hit-expand p-1 rounded-lg hover:bg-indigo-500/20 text-indigo-300"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Banner de Aviso de Sincronização Compartilhada */}
+        {syncNoticeBanner && (
+          <div className="mx-4 mt-2.5 px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-200 text-xs flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
+              <span>{syncNoticeBanner}</span>
+            </div>
+            <button
+              type="button"
+              aria-label="Fechar aviso de sincronização"
+              onClick={() => setSyncNoticeBanner(null)}
+              className="touch-hit-expand p-1 rounded-lg hover:bg-amber-500/20 text-amber-300 shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
