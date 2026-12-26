@@ -6,6 +6,7 @@ import { ProjectCard, type ProjectStat } from '../molecules/ProjectCard';
 interface ProjectsHubProps {
   projectStats: ProjectStat[];
   onSelectView: (viewId: string) => void;
+  onRenameProject?: (project: ProjectStat) => void;
   onDeleteProject: (project: ProjectStat) => void;
   onShareProject?: (project: ProjectStat) => void;
   onCreateProject: () => void;
@@ -14,6 +15,7 @@ interface ProjectsHubProps {
 export const ProjectsHub: React.FC<ProjectsHubProps> = ({
   projectStats,
   onSelectView,
+  onRenameProject,
   onDeleteProject,
   onShareProject,
   onCreateProject,
@@ -58,6 +60,7 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
               key={proj.id}
               project={proj}
               onView={onSelectView}
+              onRename={onRenameProject}
               onDelete={onDeleteProject}
               onShare={onShareProject}
             />

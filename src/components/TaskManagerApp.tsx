@@ -406,6 +406,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
     }
   });
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState<boolean>(false);
+  const [projectToEdit, setProjectToEdit] = useState<UIList | null>(null);
   const [projectToDelete, setProjectToDelete] = useState<UIList | null>(null);
   const [taskToDelete, setTaskToDelete] = useState<UITask | null>(null);
   const [taskToComplete, setTaskToComplete] = useState<UITask | null>(null);
@@ -765,6 +766,10 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
           setTaskToComplete(null);
         } else if (taskToDelete) {
           setTaskToDelete(null);
+        } else if (projectToEdit) {
+          setProjectToEdit(null);
+        } else if (isNewProjectModalOpen) {
+          setIsNewProjectModalOpen(false);
         } else if (projectToDelete) {
           setProjectToDelete(null);
         } else if (isClearCompletedModalOpen) {
@@ -781,6 +786,8 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
   }, [
     taskToComplete,
     taskToDelete,
+    projectToEdit,
+    isNewProjectModalOpen,
     projectToDelete,
     isClearCompletedModalOpen,
     isMobileDrawerOpen,
@@ -1074,6 +1081,41 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
       updatedAt: now,
     });
     void triggerSync();
+  };
+
+  // Renomear/editar Projeto GTD (próprio ou compartilhado com permissão de editor)
+  const handleUpdateProject = (
+    projectId: string,
+    updates: { name: string; color: string; viewMode: ProjectViewMode }
+  ) => {
+    const cleanName = updates.name.trim();
+    if (!cleanName) return;
+    const targetList = listsRef.current.find((l) => l.id === projectId);
+    if (!targetList || targetList.isGtdSystem || targetList.accessRole === 'viewer') return;
+
+    handleUpdateList(projectId, {
+      name: cleanName,
+      color: updates.color,
+      viewMode: updates.viewMode,
+    });
+
+    if (targetList.isSharedWithMe) {
+      const nextTasks = tasksRef.current.map((t) =>
+        t.listId === projectId && t.sharedVia === 'list'
+          ? { ...t, sharedListName: cleanName }
+          : t
+      );
+      tasksRef.current = nextTasks;
+      setTasks(nextTasks);
+      saveCache(listsRef.current, nextTasks);
+    }
+
+    if (activeView === projectId) {
+      setViewLayout(updates.viewMode);
+    }
+
+    setProjectToEdit(null);
+    void NativeBridge.hapticSwipeAction();
   };
 
   // Alterar layout da visão atual e persistir preferência Lista/Kanban por projeto
@@ -2339,6 +2381,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
             completedCount={completedRootTasks.length}
             onClearCompleted={() => setIsClearCompletedModalOpen(true)}
             currentCustomProject={currentCustomProject}
+            onRenameCustomProject={(p) => setProjectToEdit(p)}
             onDeleteCustomProject={() => setProjectToDelete(currentCustomProject)}
             onShareCustomProject={() => {
               if (!currentCustomProject) return;
@@ -2553,6 +2596,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
                 void handleRespondInvitation(inv, action)
               }
               onSelectList={handleSelectView}
+              onRenameList={(list) => setProjectToEdit(list)}
               onOpenShareList={(list) =>
                 setShareTarget({
                   type: 'list',
@@ -2571,6 +2615,10 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
             <ProjectsHub
               projectStats={projectStats}
               onSelectView={handleSelectView}
+              onRenameProject={(p) => {
+                const target = lists.find((l) => l.id === p.id);
+                if (target) setProjectToEdit(target);
+              }}
               onDeleteProject={(p) => {
                 const target = lists.find((l) => l.id === p.id);
                 if (target) setProjectToDelete(target);
@@ -2757,11 +2805,16 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
         confirmClass="bg-red-600 hover:bg-red-500"
       />
 
-      {/* Modal de Criação de Projeto GTD */}
+      {/* Modal de Criação / Edição de Projeto GTD */}
       <NewProjectModal
-        isOpen={isNewProjectModalOpen}
-        onClose={() => setIsNewProjectModalOpen(false)}
+        isOpen={isNewProjectModalOpen || projectToEdit !== null}
+        initialProject={projectToEdit}
+        onClose={() => {
+          setIsNewProjectModalOpen(false);
+          setProjectToEdit(null);
+        }}
         onCreate={handleCreateProject}
+        onUpdate={handleUpdateProject}
       />
 
       {/* Modal de Confirmação de Exclusão de Projeto */}

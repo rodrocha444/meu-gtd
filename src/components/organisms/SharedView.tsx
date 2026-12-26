@@ -3,6 +3,7 @@ import {
   ChevronRight,
   FolderKanban,
   MailOpen,
+  Pencil,
   Share2,
   Users,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ interface SharedViewProps {
     action: 'accept' | 'decline'
   ) => void;
   onSelectList: (listId: string) => void;
+  onRenameList?: (list: UIList) => void;
   onOpenShareList: (list: UIList) => void;
   onSelectTask: (task: UITask) => void;
   onToggleStatus: (task: UITask, targetStatus?: TaskStatus) => void;
@@ -46,6 +48,7 @@ export const SharedView: React.FC<SharedViewProps> = ({
   respondingInviteId,
   onRespondInvitation,
   onSelectList,
+  onRenameList,
   onOpenShareList,
   onSelectTask,
   onToggleStatus,
@@ -175,6 +178,20 @@ export const SharedView: React.FC<SharedViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    {list.accessRole !== 'viewer' && onRenameList && (
+                      <button
+                        type="button"
+                        aria-label={`Renomear ${list.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void NativeBridge.hapticLightImpact();
+                          onRenameList(list);
+                        }}
+                        className="p-1.5 rounded-lg text-zinc-400 hover:text-indigo-300 hover:bg-indigo-500/10 transition-colors touch-hit-expand"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       aria-label={`Detalhes do compartilhamento de ${list.name}`}
@@ -183,7 +200,7 @@ export const SharedView: React.FC<SharedViewProps> = ({
                         void NativeBridge.hapticLightImpact();
                         onOpenShareList(list);
                       }}
-                      className="p-1.5 rounded-lg text-zinc-400 hover:text-cyan-300 hover:bg-cyan-500/10 transition-colors"
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-cyan-300 hover:bg-cyan-500/10 transition-colors touch-hit-expand"
                     >
                       <Users className="w-4 h-4" />
                     </button>
@@ -284,18 +301,34 @@ export const SharedView: React.FC<SharedViewProps> = ({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      aria-label={`Gerenciar membros de ${list.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void NativeBridge.hapticLightImpact();
-                        onOpenShareList(list);
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-200 shrink-0 transition-colors"
-                    >
-                      Gerenciar
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onRenameList && (
+                        <button
+                          type="button"
+                          aria-label={`Renomear ${list.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void NativeBridge.hapticLightImpact();
+                            onRenameList(list);
+                          }}
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-indigo-300 hover:bg-indigo-500/10 transition-colors touch-hit-expand"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`Gerenciar membros de ${list.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void NativeBridge.hapticLightImpact();
+                          onOpenShareList(list);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-200 shrink-0 transition-colors"
+                      >
+                        Gerenciar
+                      </button>
+                    </div>
                   </div>
                 );
               })}

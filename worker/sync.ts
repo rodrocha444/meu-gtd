@@ -701,11 +701,14 @@ async function mutationToStatements(
       const setClauses: string[] = [];
       const setArgs: unknown[] = [];
 
-      if (!isSharedWrite && updates.name !== undefined) {
-        setClauses.push('name = ?');
-        setArgs.push(updates.name);
+      if (updates.name !== undefined) {
+        const cleanName = String(updates.name).trim();
+        if (cleanName) {
+          setClauses.push('name = ?');
+          setArgs.push(cleanName);
+        }
       }
-      if (!isSharedWrite && updates.color !== undefined) {
+      if (updates.color !== undefined) {
         setClauses.push('color = ?');
         setArgs.push(updates.color);
       }
@@ -738,7 +741,7 @@ async function mutationToStatements(
       statements.push(
         db
           .prepare(
-            `UPDATE lists SET ${setClauses.join(', ')} WHERE user_id = ? AND id = ?`
+            `UPDATE lists SET ${setClauses.join(', ')} WHERE user_id = ? AND id = ? AND is_gtd_system = 0`
           )
           .bind(...setArgs)
       );

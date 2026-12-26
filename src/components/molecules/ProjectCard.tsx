@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calendar, ChevronRight, Kanban, Trash2, Users } from 'lucide-react';
+import { Calendar, ChevronRight, Kanban, Pencil, Trash2, Users } from 'lucide-react';
 import type { ProjectViewMode, ShareAccessRole } from '../../db/schema';
 import { NativeBridge } from '../../lib/native';
 import { ShareBadge } from '../atoms/ShareBadge';
@@ -24,6 +24,7 @@ export interface ProjectStat {
 interface ProjectCardProps {
   project: ProjectStat;
   onView: (projectId: string) => void;
+  onRename?: (project: ProjectStat) => void;
   onDelete: (project: ProjectStat) => void;
   onShare?: (project: ProjectStat) => void;
 }
@@ -31,10 +32,12 @@ interface ProjectCardProps {
 export const ProjectCard: React.FC<ProjectCardProps> = ({
   project,
   onView,
+  onRename,
   onDelete,
   onShare,
 }) => {
   const isOwner = !project.isSharedWithMe;
+  const canEdit = project.accessRole !== 'viewer';
   const isShared = Boolean(project.isSharedWithMe || (project.shareCount ?? 0) > 0);
   const formattedDate = React.useMemo(() => {
     const d = new Date(project.createdAt);
@@ -48,6 +51,14 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
 
   const menuItems = React.useMemo<DropdownMenuItem[]>(() => {
     const items: DropdownMenuItem[] = [];
+    if (canEdit && onRename) {
+      items.push({
+        id: 'rename',
+        label: 'Renomear projeto',
+        icon: <Pencil className="w-4 h-4" />,
+        onSelect: () => onRename(project),
+      });
+    }
     if (onShare) {
       items.push({
         id: 'share',
@@ -72,7 +83,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
       });
     }
     return items;
-  }, [isOwner, isShared, onDelete, onShare, project]);
+  }, [canEdit, isOwner, isShared, onDelete, onRename, onShare, project]);
 
   return (
     <div className="p-4 rounded-2xl bg-zinc-900/90 border border-zinc-800/80 hover:border-zinc-700/80 transition-all flex flex-col justify-between shadow-lg">

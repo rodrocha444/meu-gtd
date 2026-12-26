@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Kanban, ListFilter, X } from 'lucide-react';
 import type { ProjectViewMode } from '../../db/schema';
+import type { UIList } from '../../types/task';
 import { NativeBridge } from '../../lib/native';
 import { SheetHandle } from '../atoms/SheetHandle';
 import { IconButton } from '../atoms/IconButton';
@@ -20,14 +21,21 @@ const PROJECT_PRESET_COLORS = [
 
 interface NewProjectModalProps {
   isOpen: boolean;
+  initialProject?: UIList | null;
   onClose: () => void;
   onCreate: (name: string, color: string, viewMode: ProjectViewMode) => void;
+  onUpdate?: (
+    projectId: string,
+    updates: { name: string; color: string; viewMode: ProjectViewMode }
+  ) => void;
 }
 
 export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   isOpen,
+  initialProject,
   onClose,
   onCreate,
+  onUpdate,
 }) => {
   const [name, setName] = useState('');
   const [color, setColor] = useState(PROJECT_PRESET_COLORS[0] ?? '#6366f1');
@@ -36,12 +44,24 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      if (initialProject) {
+        setName(initialProject.name);
+        setColor(initialProject.color || (PROJECT_PRESET_COLORS[0] ?? '#6366f1'));
+        setViewMode(initialProject.viewMode ?? 'list');
+      } else {
+        setName('');
+        setColor(PROJECT_PRESET_COLORS[0] ?? '#6366f1');
+        setViewMode('list');
+      }
       const timer = setTimeout(() => {
         inputRef.current?.focus();
+        if (initialProject) {
+          inputRef.current?.select();
+        }
       }, 60);
       return () => clearTimeout(timer);
     }
-  }, [isOpen]);
+  }, [isOpen, initialProject]);
 
   if (!isOpen) return null;
 
@@ -49,7 +69,11 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
     e.preventDefault();
     const clean = name.trim();
     if (!clean) return;
-    onCreate(clean, color, viewMode);
+    if (initialProject && onUpdate) {
+      onUpdate(initialProject.id, { name: clean, color, viewMode });
+    } else {
+      onCreate(clean, color, viewMode);
+    }
     setName('');
     setColor(PROJECT_PRESET_COLORS[0] ?? '#6366f1');
     setViewMode('list');
@@ -80,10 +104,14 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
         <div className="flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
-              Estrutura GTD (Horizonte 1)
+              {initialProject
+                ? initialProject.isSharedWithMe
+                  ? 'Projeto Compartilhado'
+                  : 'Configurações do Projeto'
+                : 'Estrutura GTD (Horizonte 1)'}
             </span>
             <h3 className="text-base font-bold text-zinc-100 mt-0.5">
-              Novo Projeto GTD
+              {initialProject ? 'Renomear Projeto' : 'Novo Projeto GTD'}
             </h3>
           </div>
           <IconButton aria-label="Fechar modal" onClick={onClose}>
@@ -91,9 +119,11 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
           </IconButton>
         </div>
 
-        <p className="text-xs text-zinc-400">
-          No método GTD, um <strong>Projeto</strong> é qualquer compromisso que requer mais de uma ação física para ser concluído.
-        </p>
+        {!initialProject && (
+          <p className="text-xs text-zinc-400">
+            No método GTD, um <strong>Projeto</strong> é qualquer compromisso que requer mais de uma ação física para ser concluído.
+          </p>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -170,7 +200,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
               disabled={!name.trim()}
               className="flex-1"
             >
-              Criar Projeto
+              {initialProject ? 'Salvar Alterações' : 'Criar Projeto'}
             </Button>
           </div>
         </form>

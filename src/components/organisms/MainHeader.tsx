@@ -26,6 +26,7 @@ interface MainHeaderProps {
   completedCount: number;
   onClearCompleted: () => void;
   currentCustomProject?: UIList | null;
+  onRenameCustomProject?: (project: UIList) => void;
   onDeleteCustomProject?: () => void;
   onShareCustomProject?: () => void;
   currentFolder?: UINoteFolder | null;
@@ -46,6 +47,7 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
   completedCount,
   onClearCompleted,
   currentCustomProject,
+  onRenameCustomProject,
   onDeleteCustomProject,
   onShareCustomProject,
   currentFolder,
@@ -103,13 +105,27 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
         currentCustomProject.isSharedWithMe ||
           (currentCustomProject.shareCount ?? 0) > 0
       );
+      const canEditProject = currentCustomProject.accessRole !== 'viewer';
       const hasViewItems = items.length > 0;
+      let addedProjectAction = false;
+
+      if (canEditProject && onRenameCustomProject) {
+        items.push({
+          id: 'rename',
+          dividerBefore: hasViewItems,
+          sectionLabel: hasViewItems ? 'Projeto' : undefined,
+          label: 'Renomear projeto',
+          icon: <Pencil className="w-4 h-4" />,
+          onSelect: () => onRenameCustomProject(currentCustomProject),
+        });
+        addedProjectAction = true;
+      }
 
       if (onShareCustomProject) {
         items.push({
           id: 'share',
-          dividerBefore: hasViewItems,
-          sectionLabel: hasViewItems ? 'Projeto' : undefined,
+          dividerBefore: !addedProjectAction && hasViewItems,
+          sectionLabel: !addedProjectAction && hasViewItems ? 'Projeto' : undefined,
           label: currentCustomProject.isSharedWithMe
             ? 'Membros'
             : (currentCustomProject.shareCount ?? 0) > 0
@@ -119,15 +135,15 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
           variant: isShared ? 'accent' : 'default',
           onSelect: onShareCustomProject,
         });
+        addedProjectAction = true;
       }
 
       if (!currentCustomProject.isSharedWithMe && onDeleteCustomProject) {
-        const isFirstProjectAction = !onShareCustomProject;
         items.push({
           id: 'delete',
-          dividerBefore: isFirstProjectAction && hasViewItems,
+          dividerBefore: !addedProjectAction && hasViewItems,
           sectionLabel:
-            isFirstProjectAction && hasViewItems ? 'Projeto' : undefined,
+            !addedProjectAction && hasViewItems ? 'Projeto' : undefined,
           label: 'Excluir projeto',
           icon: <Trash2 className="w-4 h-4" />,
           variant: 'danger',
@@ -143,6 +159,7 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
     currentCustomProject,
     effectiveViewLayout,
     onDeleteCustomProject,
+    onRenameCustomProject,
     onSetViewLayout,
     onShareCustomProject,
   ]);
