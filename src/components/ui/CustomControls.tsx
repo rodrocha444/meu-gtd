@@ -46,6 +46,9 @@ interface CustomSelectProps<T extends string = string> {
   options: CustomSelectOption<T>[];
   onChange: (value: T) => void;
   placeholder?: string;
+  displayLabel?: string;
+  variant?: 'default' | 'ghost';
+  align?: 'left' | 'center';
   className?: string;
   size?: 'sm' | 'md';
 }
@@ -55,6 +58,9 @@ export function CustomSelect<T extends string = string>({
   options,
   onChange,
   placeholder = 'Selecionar...',
+  displayLabel,
+  variant = 'default',
+  align = 'left',
   className = '',
   size = 'md',
 }: CustomSelectProps<T>): React.ReactElement {
@@ -98,11 +104,21 @@ export function CustomSelect<T extends string = string>({
           void NativeBridge.hapticLightImpact();
           setOpen((prev) => !prev);
         }}
-        className={`w-full flex items-center justify-between gap-2 rounded-xl bg-zinc-950/80 border transition-all text-left ${
-          open
-            ? 'border-indigo-500 ring-2 ring-indigo-500/15 text-zinc-100'
-            : 'border-zinc-800 hover:border-zinc-700 text-zinc-200'
-        } ${size === 'sm' ? 'min-h-10 md:min-h-9 px-3 py-2 text-xs sm:text-sm' : 'min-h-11 md:min-h-10 px-3.5 py-2.5 text-sm'}`}
+        className={`w-full flex items-center ${
+          align === 'center' ? 'justify-center' : 'justify-between'
+        } gap-1.5 rounded-xl transition-all ${
+          align === 'center' ? 'text-center' : 'text-left'
+        } ${
+          variant === 'ghost'
+            ? open
+              ? 'bg-zinc-800/70 text-zinc-100'
+              : 'bg-transparent hover:bg-zinc-800/50 text-zinc-200'
+            : `bg-zinc-950/80 border ${
+                open
+                  ? 'border-indigo-500 ring-2 ring-indigo-500/15 text-zinc-100'
+                  : 'border-zinc-800 hover:border-zinc-700 text-zinc-200'
+              }`
+        } ${size === 'sm' ? 'min-h-10 md:min-h-8 px-2.5 py-1.5 text-xs sm:text-sm' : 'min-h-11 md:min-h-10 px-3.5 py-2.5 text-sm'}`}
       >
         <span className="flex items-center gap-2 min-w-0 truncate">
           {selectedOption?.dotColor && (
@@ -115,7 +131,7 @@ export function CustomSelect<T extends string = string>({
             <span className="shrink-0 text-zinc-400">{selectedOption.icon}</span>
           )}
           <span className="truncate font-medium">
-            {selectedOption ? selectedOption.label : placeholder}
+            {displayLabel ?? (selectedOption ? selectedOption.label : placeholder)}
           </span>
         </span>
         <ChevronDown
@@ -126,7 +142,7 @@ export function CustomSelect<T extends string = string>({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 z-50 mt-1.5 rounded-2xl bg-zinc-900 border border-zinc-700/90 shadow-2xl py-1.5 max-h-60 native-scroll-container backdrop-blur-xl">
+        <div className="absolute left-0 right-0 min-w-[10.5rem] z-50 mt-1.5 rounded-2xl bg-zinc-900 border border-zinc-700/90 shadow-2xl py-1.5 max-h-60 native-scroll-container backdrop-blur-xl">
           {options.map((option) => {
             const isSelected = option.value === value;
             return (

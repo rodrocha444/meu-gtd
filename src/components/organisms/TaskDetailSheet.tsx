@@ -30,7 +30,8 @@ import {
 } from '../ui/CustomControls';
 import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
 import {
-  compressAndConvertToBase64,
+  compressAndUploadImage,
+  deleteUploadedImageByUrl,
   pickImageFile,
   extractImageFromClipboard,
   extractImagesFromMarkdown,
@@ -90,6 +91,30 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
   const [cleanDescription, setCleanDescription] = useState('');
   const [attachedImages, setAttachedImages] = useState<TaskImageAttachment[]>([]);
   const attachedImagesRef = useRef<TaskImageAttachment[]>([]);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const imageErrorTimerRef = useRef<number | null>(null);
+
+  const showImageError = (err: unknown) => {
+    const msg =
+      err instanceof Error
+        ? err.message
+        : 'Não foi possível enviar a imagem.';
+    setImageError(msg);
+    if (imageErrorTimerRef.current !== null) {
+      window.clearTimeout(imageErrorTimerRef.current);
+    }
+    imageErrorTimerRef.current = window.setTimeout(() => {
+      setImageError(null);
+    }, 4000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (imageErrorTimerRef.current !== null) {
+        window.clearTimeout(imageErrorTimerRef.current);
+      }
+    };
+  }, []);
   const [draftListId, setDraftListId] = useState('inbox');
   const [draftKanbanColumnId, setDraftKanbanColumnId] = useState<string | null>(null);
   const [draftDueDate, setDraftDueDate] = useState<number | null>(null);
@@ -650,8 +675,12 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
   };
 
   const handleRemoveImage = (imageId: string) => {
+    const removed = attachedImages.find((img) => img.id === imageId);
     const nextImages = attachedImages.filter((img) => img.id !== imageId);
     syncDescriptionAndImages(cleanDescription, nextImages, true);
+    if (removed?.src) {
+      void deleteUploadedImageByUrl(removed.src);
+    }
     if (nextImages.length === 0 && cleanDescription.trim().length === 0) {
       setIsPreviewMode(false);
     }
@@ -663,17 +692,18 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
     if (!file) return;
 
     try {
-      const base64 = await compressAndConvertToBase64(file);
+      const url = await compressAndUploadImage(file);
       const newImage: TaskImageAttachment = {
         id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         alt: 'imagem',
-        src: base64,
+        src: url,
       };
       const nextImages = [...attachedImagesRef.current, newImage];
       syncDescriptionAndImages(cleanDescription, nextImages, true);
       void NativeBridge.hapticLightImpact();
     } catch (err) {
-      console.error('Erro ao processar imagem:', err);
+      console.error('Erro ao enviar imagem:', err);
+      showImageError(err);
     }
   };
 
@@ -685,17 +715,18 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
       e.preventDefault();
       void (async () => {
         try {
-          const base64 = await compressAndConvertToBase64(imageFile);
+          const url = await compressAndUploadImage(imageFile);
           const newImage: TaskImageAttachment = {
             id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             alt: 'screenshot',
-            src: base64,
+            src: url,
           };
           const nextImages = [...attachedImagesRef.current, newImage];
           syncDescriptionAndImages(cleanDescription, nextImages, true);
           void NativeBridge.hapticLightImpact();
         } catch (err) {
           console.error('Erro ao colar imagem:', err);
+          showImageError(err);
         }
       })();
     }
@@ -1298,6 +1329,12 @@ export const TaskDetailSheet: React.FC<TaskDetailSheetProps> = ({
             </div>
           </div>
         </div>
+      </div>
+    )}
+
+    {imageError && (
+      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-xl bg-zinc-900/95 border border-red-500/60 text-red-100 text-xs font-medium shadow-2xl backdrop-blur-md">
+        {imageError}
       </div>
     )}
   </>

@@ -5,6 +5,7 @@ import type {
   ListDTO,
   NoteDTO,
   NoteFolderDTO,
+  NoteTypeDTO,
   ProjectViewModeDTO,
   ShareAccessRoleDTO,
   SyncMutationDTO,
@@ -13,6 +14,8 @@ import type {
 } from './types';
 import { buildEnsureSystemListsStatements } from './auth';
 import { queryPendingInvitations } from './sharing';
+import { deleteR2FilesSafe } from './pdf';
+import { extractImageR2KeysFromText } from './media';
 
 function parseSafeNumber(value: unknown): number | null {
   if (value === null || value === undefined) return null;
@@ -35,6 +38,12 @@ function sanitizeRecurrenceMode(mode: unknown): 'fixed' | 'after_completion' {
 
 function sanitizeViewMode(mode: unknown): ProjectViewModeDTO {
   return mode === 'kanban' ? 'kanban' : 'list';
+}
+
+function sanitizeNoteType(noteType: unknown): NoteTypeDTO {
+  if (noteType === 'spreadsheet') return 'spreadsheet';
+  if (noteType === 'pdf') return 'pdf';
+  return 'note';
 }
 
 function parseKanbanColumns(raw: unknown): KanbanColumnDTO[] | undefined {
@@ -198,8 +207,8 @@ export async function handleSyncPull(
        ORDER BY sort_order ASC`
     ).bind(userId),
     env.DB.prepare(
-      `SELECT id, title, content, folder_id, is_pinned, color, sort_order,
-              created_at, updated_at, deleted_at
+      `SELECT id, title, content, note_type, file_key, file_name, file_size, mime_type,
+              folder_id, is_pinned, color, sort_order, created_at, updated_at, deleted_at
        FROM notes
        WHERE user_id = ?
        ORDER BY sort_order ASC`
@@ -323,6 +332,11 @@ export async function handleSyncPull(
       id: String(n.id),
       title: String(n.title ?? ''),
       content: String(n.content ?? ''),
+      noteType: sanitizeNoteType(n.note_type),
+      fileKey: n.file_key ? String(n.file_key) : null,
+      fileName: n.file_name ? String(n.file_name) : null,
+      fileSize: parseSafeNumber(n.file_size),
+      mimeType: n.mime_type ? String(n.mime_type) : null,
       folderId: n.folder_id ? String(n.folder_id) : null,
       isPinned: Boolean(n.is_pinned),
       color: n.color ? String(n.color) : null,
@@ -759,15 +773,20 @@ async function mutationToStatements(
         db
           .prepare(
             `INSERT OR REPLACE INTO notes (
-              user_id, id, title, content, folder_id, is_pinned, color,
-              sort_order, created_at, updated_at, deleted_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              user_id, id, title, content, note_type, file_key, file_name, file_size, mime_type,
+              folder_id, is_pinned, color, sort_order, created_at, updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .bind(
             userId,
             note.id,
             note.title,
             note.content ?? '',
+            sanitizeNoteType(note.noteType),
+            note.fileKey ?? null,
+            note.fileName ?? null,
+            note.fileSize !== null && note.fileSize !== undefined ? note.fileSize : null,
+            note.mimeType ?? null,
             note.folderId ?? null,
             note.isPinned ? 1 : 0,
             note.color ?? null,
@@ -794,6 +813,10 @@ async function mutationToStatements(
       if (updates.content !== undefined) {
         setClauses.push('content = ?');
         setArgs.push(updates.content);
+      }
+      if (updates.noteType !== undefined) {
+        setClauses.push('note_type = ?');
+        setArgs.push(sanitizeNoteType(updates.noteType));
       }
       if (updates.folderId !== undefined) {
         setClauses.push('folder_id = ?');
@@ -954,8 +977,41 @@ export async function handleSyncPush(
 
   let appliedCount = 0;
   let skippedCount = 0;
+  const r2KeysToDelete: string[] = [];
 
   for (const mut of typedMutations) {
+    if (mut.type === 'DELETE_NOTE') {
+      const row = await env.DB.prepare(
+        'SELECT file_key, content FROM notes WHERE user_id = ? AND id = ?'
+      )
+        .bind(userId, mut.noteId)
+        .first<{ file_key: string | null; content: string | null }>();
+      if (row?.file_key) {
+        r2KeysToDelete.push(row.file_key);
+      }
+      if (row?.content) {
+        r2KeysToDelete.push(...extractImageR2KeysFromText(row.content));
+      }
+    } else if (mut.type === 'DELETE_TASK' && (!mut.ownerId || mut.ownerId === userId)) {
+      const row = await env.DB.prepare(
+        'SELECT description FROM tasks WHERE user_id = ? AND id = ?'
+      )
+        .bind(userId, mut.taskId)
+        .first<{ description: string | null }>();
+      if (row?.description) {
+        r2KeysToDelete.push(...extractImageR2KeysFromText(row.description));
+      }
+    } else if (mut.type === 'DELETE_LIST') {
+      const taskRows = await env.DB.prepare(
+        'SELECT description FROM tasks WHERE user_id = ? AND list_id = ?'
+      )
+        .bind(userId, mut.listId)
+        .all<{ description: string | null }>();
+      for (const r of taskRows.results ?? []) {
+        r2KeysToDelete.push(...extractImageR2KeysFromText(r.description));
+      }
+    }
+
     const result = await mutationToStatements(env.DB, userId, mut, access);
     if (result.skipped) {
       skippedCount += 1;
@@ -967,6 +1023,10 @@ export async function handleSyncPush(
 
   if (statements.length > 0) {
     await env.DB.batch(statements);
+  }
+
+  if (r2KeysToDelete.length > 0) {
+    await deleteR2FilesSafe(env, r2KeysToDelete);
   }
 
   return {
@@ -986,6 +1046,15 @@ export async function handlePurgeTrash(
   const userId = auth.user.id;
   const cutoffTime = Date.now() - 30 * 24 * 60 * 60 * 1000;
 
+  const [expiredNoteRows, expiredTaskRows] = await env.DB.batch([
+    env.DB.prepare(
+      'SELECT file_key, content FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL AND deleted_at <= ?'
+    ).bind(userId, cutoffTime),
+    env.DB.prepare(
+      'SELECT description FROM tasks WHERE user_id = ? AND deleted_at IS NOT NULL AND deleted_at <= ?'
+    ).bind(userId, cutoffTime),
+  ]);
+
   await env.DB.batch([
     env.DB.prepare(
       'DELETE FROM tasks WHERE user_id = ? AND deleted_at IS NOT NULL AND deleted_at <= ?'
@@ -994,6 +1063,23 @@ export async function handlePurgeTrash(
       'DELETE FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL AND deleted_at <= ?'
     ).bind(userId, cutoffTime),
   ]);
+
+  const expiredKeys: string[] = [];
+  for (const r of (expiredNoteRows?.results ?? []) as Array<{
+    file_key: string | null;
+    content: string | null;
+  }>) {
+    if (r.file_key) expiredKeys.push(r.file_key);
+    if (r.content) expiredKeys.push(...extractImageR2KeysFromText(r.content));
+  }
+  for (const r of (expiredTaskRows?.results ?? []) as Array<{
+    description: string | null;
+  }>) {
+    if (r.description) expiredKeys.push(...extractImageR2KeysFromText(r.description));
+  }
+  if (expiredKeys.length > 0) {
+    await deleteR2FilesSafe(env, expiredKeys);
+  }
 
   return { status: 200, data: { ok: true } };
 }
@@ -1010,6 +1096,29 @@ export async function handleEmptyTrash(
   const userId = auth.user.id;
   const target =
     body.target === 'tasks' || body.target === 'notes' ? body.target : 'all';
+
+  const r2KeysToDelete: string[] = [];
+  if (target === 'all' || target === 'tasks') {
+    const trashedTaskRows = await env.DB.prepare(
+      'SELECT description FROM tasks WHERE user_id = ? AND deleted_at IS NOT NULL'
+    )
+      .bind(userId)
+      .all<{ description: string | null }>();
+    for (const r of trashedTaskRows.results ?? []) {
+      r2KeysToDelete.push(...extractImageR2KeysFromText(r.description));
+    }
+  }
+  if (target === 'all' || target === 'notes') {
+    const trashedNoteRows = await env.DB.prepare(
+      'SELECT file_key, content FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL'
+    )
+      .bind(userId)
+      .all<{ file_key: string | null; content: string | null }>();
+    for (const r of trashedNoteRows.results ?? []) {
+      if (r.file_key) r2KeysToDelete.push(r.file_key);
+      if (r.content) r2KeysToDelete.push(...extractImageR2KeysFromText(r.content));
+    }
+  }
 
   const statements: D1PreparedStatement[] = [];
   if (target === 'all' || target === 'tasks') {
@@ -1029,6 +1138,10 @@ export async function handleEmptyTrash(
 
   if (statements.length > 0) {
     await env.DB.batch(statements);
+  }
+
+  if (r2KeysToDelete.length > 0) {
+    await deleteR2FilesSafe(env, r2KeysToDelete);
   }
 
   return { status: 200, data: { ok: true } };

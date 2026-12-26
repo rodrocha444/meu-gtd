@@ -15,6 +15,7 @@ export type TaskStatus = 'pending' | 'completed';
 export type TaskPriority = 0 | 1 | 2 | 3; // 0: None, 1: Low, 2: Medium, 3: High
 export type RecurrenceMode = 'fixed' | 'after_completion';
 export type ProjectViewMode = 'list' | 'kanban';
+export type NoteType = 'note' | 'spreadsheet' | 'pdf';
 export type ShareRole = 'editor' | 'viewer';
 export type ShareAccessRole = 'owner' | ShareRole;
 export type ShareStatus = 'pending' | 'accepted';
@@ -188,6 +189,14 @@ export const notes = sqliteTable(
     id: text('id').notNull(),
     title: text('title').notNull(),
     content: text('content').notNull().default(''),
+    noteType: text('note_type', { enum: ['note', 'spreadsheet', 'pdf'] })
+      .$type<NoteType>()
+      .notNull()
+      .default('note'),
+    fileKey: text('file_key'),
+    fileName: text('file_name'),
+    fileSize: integer('file_size'),
+    mimeType: text('mime_type'),
     folderId: text('folder_id'),
     isPinned: integer('is_pinned', { mode: 'boolean' })
       .notNull()

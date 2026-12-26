@@ -1,5 +1,6 @@
 export interface Env {
   DB: D1Database;
+  PDF_BUCKET?: R2Bucket;
   ASSETS: Fetcher;
   ALLOWED_ORIGINS?: string;
 }
@@ -116,10 +117,17 @@ export interface NoteFolderDTO {
   updatedAt: number;
 }
 
+export type NoteTypeDTO = 'note' | 'spreadsheet' | 'pdf';
+
 export interface NoteDTO {
   id: string;
   title: string;
   content: string;
+  noteType?: NoteTypeDTO;
+  fileKey?: string | null;
+  fileName?: string | null;
+  fileSize?: number | null;
+  mimeType?: string | null;
   folderId: string | null;
   isPinned: boolean;
   color: string | null;

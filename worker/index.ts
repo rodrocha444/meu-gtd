@@ -13,6 +13,15 @@ import {
   handleSyncPush,
 } from './sync';
 import {
+  handleDownloadNotePdf,
+  handleUploadNotePdf,
+} from './pdf';
+import {
+  handleDeleteImage,
+  handleGetImage,
+  handleUploadImage,
+} from './media';
+import {
   handleCreateListShare,
   handleCreateTaskShare,
   handleDeleteListShare,
@@ -118,6 +127,13 @@ export default {
         return jsonResponse({ ok: true, timestamp: Date.now() }, 200, corsHeaders);
       }
 
+      // Leitura de imagens armazenadas no R2 (token criptográfico de 192 bits + cache imutável)
+      const mediaImageGetMatch = path.match(/^\/api\/media\/images\/([^/]+)$/);
+      if (mediaImageGetMatch && method === 'GET') {
+        const filename = decodeURIComponent(mediaImageGetMatch[1]!);
+        return handleGetImage(filename, env, corsHeaders);
+      }
+
       // Rotas públicas de autenticação
       if (path === '/api/auth/register' && method === 'POST') {
         const body = await parseJsonBody(request);
@@ -187,6 +203,32 @@ export default {
       if (path === '/api/sync/empty-trash' && method === 'POST') {
         const body = (await parseJsonBody(request)) ?? {};
         const res = await handleEmptyTrash(auth, body, env);
+        return jsonResponse(res.data, res.status, corsHeaders);
+      }
+
+      // Rotas de upload e visualização de arquivos PDF em Anotações (Cloudflare R2)
+      if (path === '/api/notes/pdf' && method === 'POST') {
+        const res = await handleUploadNotePdf(auth, request, env);
+        return jsonResponse(res.data, res.status, corsHeaders);
+      }
+
+      const notePdfMatch = path.match(/^\/api\/notes\/pdf\/([^/]+)$/);
+      if (notePdfMatch && method === 'GET') {
+        const noteId = decodeURIComponent(notePdfMatch[1]!);
+        const download = url.searchParams.get('download') === '1';
+        return handleDownloadNotePdf(auth, noteId, download, env, corsHeaders);
+      }
+
+      // Rotas autenticadas de upload e exclusão de imagens (Cloudflare R2)
+      if (path === '/api/media/images' && method === 'POST') {
+        const res = await handleUploadImage(auth, request, env);
+        return jsonResponse(res.data, res.status, corsHeaders);
+      }
+
+      const mediaImageDeleteMatch = path.match(/^\/api\/media\/images\/([^/]+)$/);
+      if (mediaImageDeleteMatch && method === 'DELETE') {
+        const filename = decodeURIComponent(mediaImageDeleteMatch[1]!);
+        const res = await handleDeleteImage(auth, filename, env);
         return jsonResponse(res.data, res.status, corsHeaders);
       }
 

@@ -1,3 +1,5 @@
+export type NoteType = 'note' | 'spreadsheet' | 'pdf';
+
 export interface UINoteFolder {
   id: string;
   name: string;
@@ -13,6 +15,11 @@ export interface UINote {
   id: string;
   title: string;
   content: string;
+  noteType?: NoteType;
+  fileKey?: string | null;
+  fileName?: string | null;
+  fileSize?: number | null;
+  mimeType?: string | null;
   folderId: string | null;
   isPinned: boolean;
   color?: string | null;

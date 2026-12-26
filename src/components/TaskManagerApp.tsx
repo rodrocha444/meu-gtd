@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -56,6 +56,13 @@ import { KanbanBoard } from './organisms/KanbanBoard';
 import { ProjectsHub } from './organisms/ProjectsHub';
 import { NotesView } from './organisms/NotesView';
 import { NoteEditorSheet } from './organisms/NoteEditorSheet';
+import { SpreadsheetEditorSheet } from './organisms/SpreadsheetEditorSheet';
+import { PdfReaderPage } from './organisms/PdfReaderPage';
+import { uploadPdfNote } from '../lib/pdfFiles';
+import {
+  createDefaultWorkbook,
+  serializeWorkbook,
+} from '../utils/spreadsheet';
 import { TrashView } from './organisms/TrashView';
 import { SettingsView } from './organisms/SettingsView';
 import { QuickCaptureBar } from './organisms/QuickCaptureBar';
@@ -290,7 +297,94 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
   const [notes, setNotes] = useState<UINote[]>(() => loadCachedNotes());
   const [activeFolderId, setActiveFolderId] = useState<string>('all');
   const [selectedNote, setSelectedNote] = useState<UINote | null>(null);
+  const [activePdfId, setActivePdfId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return new URLSearchParams(window.location.search).get('pdf');
+    } catch {
+      return null;
+    }
+  });
+  const [activeSpreadsheetId, setActiveSpreadsheetId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return new URLSearchParams(window.location.search).get('sheet');
+    } catch {
+      return null;
+    }
+  });
   const [noteEditorMode, setNoteEditorMode] = useState<'edit' | 'preview'>('preview');
+  const [isUploadingPdf, setIsUploadingPdf] = useState(false);
+
+  // Sincroniza o botão Voltar do navegador/dispositivo com as páginas dedicadas de PDF e Planilha
+  useEffect(() => {
+    const handlePopState = () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        setActivePdfId(params.get('pdf'));
+        setActiveSpreadsheetId(params.get('sheet'));
+      } catch {
+        setActivePdfId(null);
+        setActiveSpreadsheetId(null);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const openPdfPage = useCallback((pdfId: string) => {
+    setSelectedNote(null);
+    setActiveSpreadsheetId(null);
+    setActivePdfId(pdfId);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('sheet');
+      url.searchParams.set('pdf', pdfId);
+      window.history.pushState({ pdfId }, '', url.toString());
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const closePdfPage = useCallback(() => {
+    setActivePdfId(null);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('pdf')) {
+        url.searchParams.delete('pdf');
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const openSpreadsheetPage = useCallback((sheetId: string) => {
+    setSelectedNote(null);
+    setActivePdfId(null);
+    setActiveSpreadsheetId(sheetId);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('pdf');
+      url.searchParams.set('sheet', sheetId);
+      window.history.pushState({ sheetId }, '', url.toString());
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const closeSpreadsheetPage = useCallback(() => {
+    setActiveSpreadsheetId(null);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('sheet')) {
+        url.searchParams.delete('sheet');
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
   const [isNewFolderModalOpen, setIsNewFolderModalOpen] = useState<boolean>(false);
   const [newFolderParentId, setNewFolderParentId] = useState<string | null>(null);
   const [folderToEdit, setFolderToEdit] = useState<UINoteFolder | null>(null);
@@ -1140,6 +1234,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
       id: `note-${now}-${Math.random().toString(36).slice(2, 7)}`,
       title: '',
       content: '',
+      noteType: 'note',
       folderId:
         targetFolderId ??
         (activeFolderId !== 'all' && activeFolderId !== 'unfiled'
@@ -1165,6 +1260,58 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
     setNoteEditorMode('edit');
     setSelectedNote(newNote);
     void triggerSync();
+  };
+
+  const handleCreateSpreadsheet = (targetFolderId?: string | null) => {
+    const now = Date.now();
+    const newSpreadsheet: UINote = {
+      id: `sheet-${now}-${Math.random().toString(36).slice(2, 7)}`,
+      title: 'Nova Planilha',
+      content: serializeWorkbook(createDefaultWorkbook('blank')),
+      noteType: 'spreadsheet',
+      folderId:
+        targetFolderId ??
+        (activeFolderId !== 'all' && activeFolderId !== 'unfiled'
+          ? activeFolderId
+          : null),
+      isPinned: false,
+      color: null,
+      sortOrder: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const updatedNotes = [newSpreadsheet, ...notes];
+    notesRef.current = updatedNotes;
+    setNotes(updatedNotes);
+    saveNotesCache(noteFoldersRef.current, updatedNotes);
+    enqueueMutation({
+      type: 'CREATE_NOTE',
+      note: newSpreadsheet,
+      createdAt: now,
+    });
+    setPendingCount(getPendingCount());
+    openSpreadsheetPage(newSpreadsheet.id);
+    void triggerSync();
+  };
+
+  const handleUploadPdf = async (file: File, targetFolderId?: string | null) => {
+    setIsUploadingPdf(true);
+    try {
+      const resolvedFolderId =
+        targetFolderId ??
+        (activeFolderId !== 'all' && activeFolderId !== 'unfiled'
+          ? activeFolderId
+          : null);
+      const createdPdfNote = await uploadPdfNote(file, resolvedFolderId);
+      const updatedNotes = [createdPdfNote, ...notesRef.current];
+      notesRef.current = updatedNotes;
+      setNotes(updatedNotes);
+      saveNotesCache(noteFoldersRef.current, updatedNotes);
+      void NativeBridge.hapticMediumImpact();
+    } finally {
+      setIsUploadingPdf(false);
+    }
   };
 
   const handleUpdateNote = (
@@ -1990,6 +2137,110 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
     }
   };
 
+  const activePdfNote = useMemo(() => {
+    if (!activePdfId) return null;
+    return (
+      notes.find(
+        (n) => n.id === activePdfId && n.noteType === 'pdf' && !n.deletedAt
+      ) ?? null
+    );
+  }, [activePdfId, notes]);
+
+  const activeSpreadsheetNote = useMemo(() => {
+    if (!activeSpreadsheetId) return null;
+    return (
+      notes.find(
+        (n) =>
+          n.id === activeSpreadsheetId &&
+          n.noteType === 'spreadsheet' &&
+          !n.deletedAt
+      ) ?? null
+    );
+  }, [activeSpreadsheetId, notes]);
+
+  // Página dedicada em tela cheia para edição de Planilha (sem modal)
+  if (activeSpreadsheetNote) {
+    return (
+      <div onContextMenu={(e) => e.preventDefault()} className="h-full w-full">
+        <SpreadsheetEditorSheet
+          note={activeSpreadsheetNote}
+          isOpen={true}
+          folders={noteFolders}
+          onClose={closeSpreadsheetPage}
+          onUpdateNote={handleUpdateNote}
+          onDeleteNote={(n) => setNoteToDelete(n)}
+        />
+        <ConfirmModal
+          isOpen={Boolean(noteToDelete)}
+          onClose={() => setNoteToDelete(null)}
+          onConfirm={() => {
+            handleConfirmDeleteNote();
+            closeSpreadsheetPage();
+          }}
+          icon={<Trash2 className="w-5 h-5" />}
+          title={
+            noteToDelete?.deletedAt
+              ? 'Apagar Definitivamente?'
+              : 'Mover para a Lixeira?'
+          }
+          subtitle={noteToDelete?.title || 'Planilha'}
+          description={
+            noteToDelete?.deletedAt
+              ? 'Esta planilha será excluída permanentemente e não poderá ser recuperada.'
+              : 'A planilha será movida para a lixeira e poderá ser restaurada em até 30 dias.'
+          }
+          confirmLabel={
+            noteToDelete?.deletedAt
+              ? 'Apagar Definitivamente'
+              : 'Mover para Lixeira'
+          }
+          cancelLabel="Cancelar"
+        />
+      </div>
+    );
+  }
+
+  // Página dedicada em tela cheia para leitura de PDF (sem modal)
+  if (activePdfNote) {
+    return (
+      <div onContextMenu={(e) => e.preventDefault()} className="h-full w-full">
+        <PdfReaderPage
+          note={activePdfNote}
+          folders={noteFolders}
+          onBack={closePdfPage}
+          onUpdateNote={handleUpdateNote}
+          onDeleteNote={(n) => setNoteToDelete(n)}
+        />
+        <ConfirmModal
+          isOpen={Boolean(noteToDelete)}
+          onClose={() => setNoteToDelete(null)}
+          onConfirm={() => {
+            handleConfirmDeleteNote();
+            closePdfPage();
+          }}
+          icon={<Trash2 className="w-5 h-5" />}
+          title={
+            noteToDelete?.deletedAt
+              ? 'Apagar Definitivamente?'
+              : 'Mover para a Lixeira?'
+          }
+          subtitle={noteToDelete?.title || 'Documento PDF'}
+          description={
+            noteToDelete?.deletedAt
+              ? 'Este arquivo PDF será excluído permanentemente e não poderá ser recuperado.'
+              : 'O arquivo PDF será movido para a lixeira e poderá ser restaurado em até 30 dias.'
+          }
+          confirmLabel={
+            noteToDelete?.deletedAt
+              ? 'Apagar Definitivamente'
+              : 'Mover para Lixeira'
+          }
+          cancelLabel="Cancelar"
+        />
+      </div>
+    );
+  }
+
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
@@ -2257,10 +2508,21 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
               activeFolderId={activeFolderId}
               onSelectFolder={setActiveFolderId}
               onSelectNote={(n) => {
+                if (n.noteType === 'pdf') {
+                  openPdfPage(n.id);
+                  return;
+                }
+                if (n.noteType === 'spreadsheet') {
+                  openSpreadsheetPage(n.id);
+                  return;
+                }
                 setNoteEditorMode('preview');
                 setSelectedNote(n);
               }}
               onCreateNote={handleCreateNote}
+              onCreateSpreadsheet={handleCreateSpreadsheet}
+              onUploadPdf={handleUploadPdf}
+              isUploadingPdf={isUploadingPdf}
               onTogglePin={handleTogglePinNote}
               onDeleteNote={(n) => setNoteToDelete(n)}
               onCreateFolder={handleOpenNewFolderModal}
@@ -2426,8 +2688,17 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
 
       {/* Drawer / Sheet de Leitura e Edição da Anotação */}
       <NoteEditorSheet
-        note={selectedNote}
-        isOpen={Boolean(selectedNote)}
+        note={
+          selectedNote?.noteType === 'spreadsheet' ||
+          selectedNote?.noteType === 'pdf'
+            ? null
+            : selectedNote
+        }
+        isOpen={Boolean(
+          selectedNote &&
+            selectedNote.noteType !== 'spreadsheet' &&
+            selectedNote.noteType !== 'pdf'
+        )}
         initialMode={noteEditorMode}
         folders={noteFolders}
         onClose={() => setSelectedNote(null)}

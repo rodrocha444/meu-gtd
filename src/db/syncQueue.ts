@@ -55,6 +55,7 @@ export type ListMutationPayload = {
 export type NoteMutationPayload = {
   title?: string;
   content?: string;
+  noteType?: import('./schema').NoteType;
   folderId?: string | null;
   isPinned?: boolean;
   color?: string | null;

@@ -1,17 +1,242 @@
+import {
+  ApiError,
+  AUTH_EXPIRED_EVENT,
+  AUTH_TOKEN_STORAGE_KEY,
+  AUTH_USER_STORAGE_KEY,
+  getApiBaseUrl,
+  getStoredToken,
+} from '../lib/api';
+
 /**
- * Utilitário para seleção, compressão e conversão de imagens para Base64 WebP.
- * Otimizado para arquitetura offline-first (SQLite/Turso) sem sobrecarregar o banco de dados.
+ * Utilitário para seleção, compressão WebP (1280px, qualidade 0.70) e upload binário para Cloudflare R2.
+ * Evita overhead de +33% do Base64 no D1 e mantém o sync leve.
  */
+
+const IMAGE_UPLOAD_TIMEOUT_MS = 30_000;
+const MEDIA_IMAGE_PATH_REGEX =
+  /\/api\/media\/images\/([a-f0-9]{48}\.(?:webp|jpg|png|gif|svg))(?:\?.*)?$/;
+
+function canvasToBlobAsync(
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  quality: number
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), mimeType, quality);
+  });
+}
+
+/**
+ * Comprime uma imagem redimensionando-a e convertendo para Blob binário WebP (fallback JPEG).
+ * Gera arquivos compactos (~60 KB a 150 KB) sem o overhead de Base64.
+ */
+export async function compressImageToBlob(
+  file: File,
+  maxWidth = 1280,
+  maxHeight = 1280,
+  quality = 0.7
+): Promise<{ blob: Blob; mimeType: string; extension: string }> {
+  if (file.type === 'image/svg+xml') {
+    return {
+      blob: file,
+      mimeType: 'image/svg+xml',
+      extension: 'svg',
+    };
+  }
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = async () => {
+        try {
+          let width = img.width;
+          let height = img.height;
+
+          if (width > maxWidth || height > maxHeight) {
+            const ratio = Math.min(maxWidth / width, maxHeight / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve({
+              blob: file,
+              mimeType: file.type || 'image/jpeg',
+              extension: file.type === 'image/png' ? 'png' : 'jpg',
+            });
+            return;
+          }
+
+          ctx.drawImage(img, 0, 0, width, height);
+
+          let blob = await canvasToBlobAsync(canvas, 'image/webp', quality);
+          if (blob && blob.type === 'image/webp') {
+            resolve({ blob, mimeType: 'image/webp', extension: 'webp' });
+            return;
+          }
+
+          blob = await canvasToBlobAsync(canvas, 'image/jpeg', quality);
+          if (blob) {
+            resolve({ blob, mimeType: 'image/jpeg', extension: 'jpg' });
+            return;
+          }
+
+          reject(new Error('Falha ao comprimir a imagem no navegador.'));
+        } catch (err) {
+          reject(err);
+        }
+      };
+
+      img.onerror = (err) => reject(err);
+      img.src = event.target?.result as string;
+    };
+
+    reader.onerror = (err) => reject(err);
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Comprime a imagem para WebP (1280px, q=0.70) e faz upload binário para o Cloudflare R2.
+ * Exige conexão ativa com a internet.
+ */
+export async function compressAndUploadImage(
+  file: File,
+  maxWidth = 1280,
+  maxHeight = 1280,
+  quality = 0.7
+): Promise<string> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new ApiError('Conecte-se à internet para enviar imagens.', {
+      status: 0,
+      isNetworkError: true,
+    });
+  }
+
+  const token = getStoredToken();
+  if (!token) {
+    throw new ApiError('Sessão não autenticada.', { status: 401 });
+  }
+
+  const { blob, extension } = await compressImageToBlob(
+    file,
+    maxWidth,
+    maxHeight,
+    quality
+  );
+
+  const formData = new FormData();
+  formData.append('file', blob, `image.${extension}`);
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(
+    () => controller.abort(),
+    IMAGE_UPLOAD_TIMEOUT_MS
+  );
+
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/api/media/images`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+      body: formData,
+      signal: controller.signal,
+    });
+
+    let payload: Record<string, unknown> | null = null;
+    try {
+      payload = (await response.json()) as Record<string, unknown>;
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok) {
+      if (response.status === 401) {
+        try {
+          localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+          localStorage.removeItem(AUTH_USER_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+        }
+      }
+      const message =
+        payload && typeof payload.error === 'string'
+          ? payload.error
+          : `Erro ao enviar imagem (HTTP ${response.status}).`;
+      throw new ApiError(message, { status: response.status });
+    }
+
+    const relativeUrl = typeof payload?.url === 'string' ? payload.url : '';
+    if (!relativeUrl) {
+      throw new ApiError('Resposta inválida do servidor ao enviar imagem.', {
+        status: 500,
+      });
+    }
+
+    return `${getApiBaseUrl()}${relativeUrl}`;
+  } catch (err: unknown) {
+    if (err instanceof ApiError) throw err;
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ApiError('Tempo limite esgotado ao enviar a imagem.', {
+        status: 0,
+        isNetworkError: true,
+      });
+    }
+    throw new ApiError(
+      err instanceof Error ? err.message : 'Falha de conexão ao enviar a imagem.',
+      { status: 0, isNetworkError: true }
+    );
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
+ * Remove do R2 uma imagem previamente enviada (best-effort; ignora URLs antigas em Base64)
+ */
+export async function deleteUploadedImageByUrl(url: string): Promise<void> {
+  const match = MEDIA_IMAGE_PATH_REGEX.exec(url);
+  if (!match || !match[1]) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+  const token = getStoredToken();
+  if (!token) return;
+
+  try {
+    await fetch(
+      `${getApiBaseUrl()}/api/media/images/${encodeURIComponent(match[1])}`,
+      {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+  } catch {
+    // Best-effort; limpeza adicional também ocorre na exclusão definitiva da tarefa/nota
+  }
+}
 
 /**
  * Comprime uma imagem redimensionando-a e convertendo para WebP (com fallback para JPEG)
- * Gera um Base64 leve (geralmente entre 80KB e 250KB) adequado para sincronização offline.
+ * Mantida para retrocompatibilidade caso necessária.
  */
 export async function compressAndConvertToBase64(
   file: File,
   maxWidth = 1280,
   maxHeight = 1280,
-  quality = 0.75
+  quality = 0.7
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     // Se o arquivo já for SVG ou outro vetor, podemos ler direto

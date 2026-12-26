@@ -24,7 +24,8 @@ import {
 } from '../../utils/markdownConverter';
 import { linkifyHtml, normalizeLinkHref } from '../../utils/linkify';
 import {
-  compressAndConvertToBase64,
+  compressAndUploadImage,
+  deleteUploadedImageByUrl,
   pickImageFile,
   extractImageFromClipboard,
 } from '../../utils/imageUpload';
@@ -61,6 +62,30 @@ export const NoteEditorSheet: React.FC<NoteEditorSheetProps> = ({
   const [rawHtml, setRawHtml] = useState('');
   const [selectedImg, setSelectedImg] = useState<HTMLImageElement | null>(null);
   const [fullscreenImage, setFullscreenImage] = useState<{ src: string; alt?: string } | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const imageErrorTimerRef = useRef<number | null>(null);
+
+  const showImageError = (err: unknown) => {
+    const msg =
+      err instanceof Error
+        ? err.message
+        : 'Não foi possível enviar a imagem.';
+    setImageError(msg);
+    if (imageErrorTimerRef.current !== null) {
+      window.clearTimeout(imageErrorTimerRef.current);
+    }
+    imageErrorTimerRef.current = window.setTimeout(() => {
+      setImageError(null);
+    }, 4000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (imageErrorTimerRef.current !== null) {
+        window.clearTimeout(imageErrorTimerRef.current);
+      }
+    };
+  }, []);
 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -141,10 +166,11 @@ export const NoteEditorSheet: React.FC<NoteEditorSheetProps> = ({
 
   const handleImageSelect = async (file: File) => {
     try {
-      const base64 = await compressAndConvertToBase64(file);
-      insertImageIntoEditor(base64, lastEditorSelectionRef.current);
+      const url = await compressAndUploadImage(file);
+      insertImageIntoEditor(url, lastEditorSelectionRef.current);
     } catch (err) {
-      console.error('Erro ao processar imagem:', err);
+      console.error('Erro ao enviar imagem:', err);
+      showImageError(err);
     }
   };
 
@@ -299,10 +325,11 @@ export const NoteEditorSheet: React.FC<NoteEditorSheetProps> = ({
           const file = await pickImageFile();
           if (!file) return;
           try {
-            const base64 = await compressAndConvertToBase64(file);
-            insertImageIntoEditor(base64, lastEditorSelectionRef.current);
+            const url = await compressAndUploadImage(file);
+            insertImageIntoEditor(url, lastEditorSelectionRef.current);
           } catch (err) {
-            console.error('Erro ao processar imagem:', err);
+            console.error('Erro ao enviar imagem:', err);
+            showImageError(err);
           }
         })();
         break;
@@ -328,10 +355,11 @@ export const NoteEditorSheet: React.FC<NoteEditorSheetProps> = ({
       e.preventDefault();
       void (async () => {
         try {
-          const base64 = await compressAndConvertToBase64(imageFile);
-          insertImageIntoEditor(base64, lastEditorSelectionRef.current);
+          const url = await compressAndUploadImage(imageFile);
+          insertImageIntoEditor(url, lastEditorSelectionRef.current);
         } catch (err) {
           console.error('Erro ao colar imagem:', err);
+          showImageError(err);
         }
       })();
       return;
@@ -777,9 +805,13 @@ export const NoteEditorSheet: React.FC<NoteEditorSheetProps> = ({
                 });
               }}
               onRemove={() => {
+                const removedSrc = selectedImg.getAttribute('src') || selectedImg.src;
                 selectedImg.remove();
                 setSelectedImg(null);
                 handleContentSync();
+                if (removedSrc) {
+                  void deleteUploadedImageByUrl(removedSrc);
+                }
                 void NativeBridge.hapticLightImpact();
               }}
               onClose={() => setSelectedImg(null)}
@@ -796,6 +828,12 @@ export const NoteEditorSheet: React.FC<NoteEditorSheetProps> = ({
             />
           )}
         </div>
+
+        {imageError && (
+          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-xl bg-zinc-900/95 border border-red-500/60 text-red-100 text-xs font-medium shadow-2xl backdrop-blur-md">
+            {imageError}
+          </div>
+        )}
 
         {/* Modal de visualização de imagem em tela cheia */}
         <ImageViewerModal

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   Check,
   Folder,
@@ -7,10 +8,11 @@ import {
   LayoutGrid,
   List,
   Pin,
-  Plus,
 } from 'lucide-react';
 import { NativeBridge } from '../../lib/native';
+import { pickPdfFile, validatePdfFile } from '../../lib/pdfFiles';
 import { FolderTile } from '../molecules/FolderTile';
+import { NewNoteMenuButton } from '../molecules/NewNoteMenuButton';
 import { NoteCard } from '../molecules/NoteCard';
 import { isDescendantFolder } from '../../utils/folderUtils';
 import type { UINote, UINoteFolder } from '../../types/note';
@@ -22,6 +24,9 @@ interface NotesViewProps {
   onSelectFolder: (folderId: string) => void;
   onSelectNote: (note: UINote) => void;
   onCreateNote: (folderId?: string | null) => void;
+  onCreateSpreadsheet: (folderId?: string | null) => void;
+  onUploadPdf: (file: File, folderId?: string | null) => Promise<void>;
+  isUploadingPdf?: boolean;
   onTogglePin: (note: UINote) => void;
   onDeleteNote: (note: UINote) => void;
   onCreateFolder: (parentId?: string | null) => void;
@@ -39,6 +44,9 @@ export const NotesView: React.FC<NotesViewProps> = ({
   onSelectFolder,
   onSelectNote,
   onCreateNote,
+  onCreateSpreadsheet,
+  onUploadPdf,
+  isUploadingPdf = false,
   onTogglePin,
   onDeleteNote: _onDeleteNote,
   onCreateFolder,
@@ -57,7 +65,10 @@ export const NotesView: React.FC<NotesViewProps> = ({
   const [draggedNoteId, setDraggedNoteId] = useState<string | null>(null);
   const [draggedFolderId, setDraggedFolderId] = useState<string | null>(null);
   const [dragOverGoUp, setDragOverGoUp] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    variant: 'success' | 'error';
+  } | null>(null);
 
   const touchDragRef = useRef<{ noteId?: string; folderId?: string } | null>(null);
   const dragTimeoutRef = useRef<number | null>(null);
@@ -109,6 +120,42 @@ export const NotesView: React.FC<NotesViewProps> = ({
     return folderMap.get(activeFolderId) ?? null;
   }, [activeFolderId, folderMap]);
 
+  const showToast = (
+    message: string,
+    variant: 'success' | 'error' = 'success',
+    durationMs = 2600
+  ) => {
+    if (toastTimeoutRef.current !== null) {
+      window.clearTimeout(toastTimeoutRef.current);
+    }
+    setToast({ message, variant });
+    toastTimeoutRef.current = window.setTimeout(() => {
+      setToast(null);
+    }, durationMs);
+  };
+
+  const handlePickAndUploadPdf = async () => {
+    if (isUploadingPdf) return;
+    void NativeBridge.hapticLightImpact();
+    const file = await pickPdfFile();
+    if (!file) return;
+
+    const validationError = validatePdfFile(file);
+    if (validationError) {
+      showToast(validationError, 'error', 3800);
+      return;
+    }
+
+    try {
+      await onUploadPdf(file, activeFolderId === 'all' ? null : activeFolderId);
+      showToast(`PDF "${file.name}" enviado com sucesso`, 'success', 2800);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Falha ao enviar o arquivo PDF.';
+      showToast(msg, 'error', 4000);
+    }
+  };
+
   const handleDropOnFolder = (noteId: string, targetFolderId: string | null) => {
     onMoveNoteToFolder(noteId, targetFolderId);
     setDraggedNoteId(null);
@@ -117,26 +164,18 @@ export const NotesView: React.FC<NotesViewProps> = ({
       ? folderMap.get(targetFolderId)?.name ?? 'Pasta'
       : 'Diretório Raiz (Anotações)';
 
-    if (toastTimeoutRef.current) {
-      window.clearTimeout(toastTimeoutRef.current);
-    }
-    setToastMessage(`Anotação movida para "${folderName}"`);
-    toastTimeoutRef.current = window.setTimeout(() => {
-      setToastMessage(null);
-    }, 2500);
+    showToast(`Arquivo movido para "${folderName}"`, 'success', 2500);
   };
 
   const handleDropFolderOnFolder = (folderId: string, targetFolderId: string | null) => {
     if (folderId === targetFolderId) return;
 
     if (targetFolderId && isDescendantFolder(folders, folderId, targetFolderId)) {
-      if (toastTimeoutRef.current) {
-        window.clearTimeout(toastTimeoutRef.current);
-      }
-      setToastMessage('Não é possível mover uma pasta para dentro de si mesma ou de suas subpastas');
-      toastTimeoutRef.current = window.setTimeout(() => {
-        setToastMessage(null);
-      }, 3000);
+      showToast(
+        'Não é possível mover uma pasta para dentro de si mesma ou de suas subpastas',
+        'error',
+        3000
+      );
       setDraggedFolderId(null);
       return;
     }
@@ -151,13 +190,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
     const folderName = sourceFolder?.name ?? 'Pasta';
     const destName = targetFolder ? `"${targetFolder.name}"` : 'Diretório Raiz (Anotações)';
 
-    if (toastTimeoutRef.current) {
-      window.clearTimeout(toastTimeoutRef.current);
-    }
-    setToastMessage(`Pasta "${folderName}" movida para ${destName}`);
-    toastTimeoutRef.current = window.setTimeout(() => {
-      setToastMessage(null);
-    }, 2500);
+    showToast(`Pasta "${folderName}" movida para ${destName}`, 'success', 2500);
   };
 
   // Suporte a Touch Dragging no Mobile com atraso intencional (press & hold)
@@ -420,22 +453,19 @@ export const NotesView: React.FC<NotesViewProps> = ({
             </span>
           </button>
 
-          <button
-            type="button"
-            aria-label={
-              currentFolder
-                ? `Criar anotação dentro de ${currentFolder.name}`
-                : 'Criar anotação no diretório raiz'
+          <NewNoteMenuButton
+            onCreateNote={() =>
+              onCreateNote(activeFolderId === 'all' ? null : activeFolderId)
             }
-            onClick={() => {
-              void NativeBridge.hapticMediumImpact();
-              onCreateNote(activeFolderId === 'all' ? null : activeFolderId);
-            }}
-            className="min-h-11 md:min-h-9 flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold shadow-lg shadow-violet-900/20 transition-all active:scale-95"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Nova Nota</span>
-          </button>
+            onCreateSpreadsheet={() =>
+              onCreateSpreadsheet(
+                activeFolderId === 'all' ? null : activeFolderId
+              )
+            }
+            onUploadPdf={() => void handlePickAndUploadPdf()}
+            isUploadingPdf={isUploadingPdf}
+            align="right"
+          />
         </div>
       </div>
 
@@ -453,10 +483,20 @@ export const NotesView: React.FC<NotesViewProps> = ({
         </div>
       )}
 
-      {toastMessage && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex items-center gap-2 py-2 px-4 rounded-xl bg-zinc-900/95 border border-emerald-500/50 text-zinc-100 text-xs font-medium shadow-xl backdrop-blur-md">
-          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
+      {toast && (
+        <div
+          className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex items-center gap-2 py-2 px-4 rounded-xl bg-zinc-900/95 border text-zinc-100 text-xs font-medium shadow-xl backdrop-blur-md ${
+            toast.variant === 'error'
+              ? 'border-red-500/60 text-red-100'
+              : 'border-emerald-500/50'
+          }`}
+        >
+          {toast.variant === 'error' ? (
+            <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+          ) : (
+            <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          )}
+          <span>{toast.message}</span>
         </div>
       )}
 
@@ -560,31 +600,33 @@ export const NotesView: React.FC<NotesViewProps> = ({
                 : 'O diretório de anotações está vazio'}
             </h3>
             <p className="text-xs text-zinc-500 max-w-sm mb-4">
-              Crie anotações diretamente aqui ou organize em subpastas.
+              Crie anotações, planilhas, envie PDFs (até 10 MB) ou organize em subpastas.
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={() => {
                   void NativeBridge.hapticLightImpact();
                   onCreateFolder(activeFolderId === 'all' ? null : activeFolderId);
                 }}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/60 transition-colors"
+                className="min-h-11 md:min-h-9 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/60 transition-colors"
               >
                 <FolderPlus className="w-4 h-4 text-amber-400" />
                 <span>{currentFolder ? 'Criar Subpasta' : 'Criar Pasta'}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void NativeBridge.hapticMediumImpact();
-                  onCreateNote(activeFolderId === 'all' ? null : activeFolderId);
-                }}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white transition-colors"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Criar Anotação</span>
-              </button>
+              <NewNoteMenuButton
+                onCreateNote={() =>
+                  onCreateNote(activeFolderId === 'all' ? null : activeFolderId)
+                }
+                onCreateSpreadsheet={() =>
+                  onCreateSpreadsheet(
+                    activeFolderId === 'all' ? null : activeFolderId
+                  )
+                }
+                onUploadPdf={() => void handlePickAndUploadPdf()}
+                isUploadingPdf={isUploadingPdf}
+                align="center"
+              />
             </div>
           </div>
         )}

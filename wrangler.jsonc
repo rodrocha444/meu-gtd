@@ -24,6 +24,12 @@
       "migrations_dir": "migrations"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "PDF_BUCKET",
+      "bucket_name": "meu-gtd-pdfs"
+    }
+  ],
   "vars": {
     "ALLOWED_ORIGINS": ""
   }

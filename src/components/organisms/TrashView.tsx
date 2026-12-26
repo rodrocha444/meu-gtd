@@ -5,6 +5,7 @@ import {
   Search,
   Trash2,
   CheckSquare,
+  FileSpreadsheet,
   FileText,
   Folder,
 } from 'lucide-react';
@@ -13,6 +14,8 @@ import { CustomSegmentedControl } from '../ui/CustomControls';
 import { EmptyState } from '../atoms/EmptyState';
 import { getTrashRemainingDays, formatDeletedDate } from '../../utils/trash';
 import { htmlToPlainText } from '../../utils/markdownConverter';
+import { getSpreadsheetSummary } from '../../utils/spreadsheet';
+import { formatFileSize } from '../../lib/pdfFiles';
 import { extractImagesFromMarkdown } from '../../utils/imageUpload';
 import { PRIORITY_META } from '../../constants/priority';
 import type { UITask, UIList } from '../../types/task';
@@ -297,7 +300,13 @@ export const TrashView: React.FC<TrashViewProps> = ({
               {filteredNotes.map((note) => {
                 const folder = note.folderId ? folderMap.get(note.folderId) : null;
                 const remainingDays = getTrashRemainingDays(note.deletedAt);
-                const snippet = htmlToPlainText(note.content).trim();
+                const isSpreadsheet = note.noteType === 'spreadsheet';
+                const isPdf = note.noteType === 'pdf';
+                const snippet = isSpreadsheet
+                  ? getSpreadsheetSummary(note.content).label
+                  : isPdf
+                  ? `Arquivo PDF • ${formatFileSize(note.fileSize)}`
+                  : htmlToPlainText(note.content).trim();
 
                 return (
                   <div
@@ -306,14 +315,30 @@ export const TrashView: React.FC<TrashViewProps> = ({
                   >
                     <div className="flex items-start gap-3 min-w-0 flex-1">
                       <div className="pt-0.5">
-                        <FileText className="w-4 h-4 text-violet-400 shrink-0" />
+                        {isSpreadsheet ? (
+                          <FileSpreadsheet className="w-4 h-4 text-emerald-400 shrink-0" />
+                        ) : isPdf ? (
+                          <FileText className="w-4 h-4 text-rose-400 shrink-0" />
+                        ) : (
+                          <FileText className="w-4 h-4 text-violet-400 shrink-0" />
+                        )}
                       </div>
 
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex items-center gap-2 flex-wrap">
                           <h4 className="text-sm font-medium text-zinc-200 line-through decoration-zinc-500/70 truncate">
-                            {note.title || 'Sem título'}
+                            {note.title ||
+                              (isSpreadsheet
+                                ? 'Planilha sem título'
+                                : isPdf
+                                ? 'Documento PDF'
+                                : 'Sem título')}
                           </h4>
+                          {isPdf && (
+                            <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-2xs font-bold uppercase">
+                              PDF
+                            </span>
+                          )}
 
                           {/* Badge de Dias Restantes */}
                           <span
