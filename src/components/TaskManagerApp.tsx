@@ -266,18 +266,26 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
   };
 
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
-  const headerBarRef = useRef<HTMLDivElement>(null);
+  const [headerBarEl, setHeaderBarEl] = useState<HTMLDivElement | null>(null);
   const [headerHeight, setHeaderHeight] = useState<number>(0);
 
   useLayoutEffect(() => {
-    const el = headerBarRef.current;
-    if (!el) return;
-    const update = () => setHeaderHeight(el.getBoundingClientRect().height);
+    if (!headerBarEl) return;
+    const update = () => {
+      const nextHeight = Math.ceil(headerBarEl.getBoundingClientRect().height);
+      if (nextHeight > 0) {
+        setHeaderHeight(nextHeight);
+      }
+    };
     update();
     const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+    observer.observe(headerBarEl);
+    window.addEventListener('resize', update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [headerBarEl]);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [quickInput, setQuickInput] = useState<string>('');
   const [syncState, setSyncState] = useState<'synced' | 'syncing' | 'offline'>(() => {
@@ -427,6 +435,8 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
     ownerId?: string;
   } | null>(null);
   const lastAutoSyncAtRef = useRef<number>(Date.now());
+  const consecutiveNetworkFailuresRef = useRef<number>(0);
+  const silentRetryTimerRef = useRef<number | null>(null);
 
   const handleToggleProjectsCollapsed = () => {
     setIsProjectsCollapsed((prev) => {
@@ -530,7 +540,13 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
 
   // Executa sincronização bidirecional em segundo plano (Push Outbox + Pull Remoto com reconciliação LWW)
   const triggerSync = async (isManual = false, silent = false) => {
+    if (silentRetryTimerRef.current !== null) {
+      window.clearTimeout(silentRetryTimerRef.current);
+      silentRetryTimerRef.current = null;
+    }
+
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      consecutiveNetworkFailuresRef.current = 0;
       setSyncState('offline');
       if (isManual) {
         void NativeBridge.hapticLightImpact();
@@ -549,12 +565,47 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
         noteFoldersRef.current,
         notesRef.current
       );
-      if (result.offline) {
-        setSyncState('offline');
-        if (isManual) {
-          void NativeBridge.hapticLightImpact();
+      if (result.isServerError) {
+        consecutiveNetworkFailuresRef.current = 0;
+        if (!silent) {
+          setSyncState('synced');
+          reportDbError({
+            operation: 'Sincronização',
+            error: result.error,
+            onRetry: () => triggerSync(true),
+          });
+        } else {
+          const serverMsg =
+            result.error instanceof Error && result.error.message
+              ? result.error.message
+              : 'Erro no servidor ao sincronizar.';
+          setSyncNoticeBanner(
+            `Falha no servidor ao sincronizar (${serverMsg}). Suas alterações continuam salvas localmente.`
+          );
+        }
+      } else if (result.offline) {
+        const browserOnline =
+          typeof navigator === 'undefined' || navigator.onLine;
+        if (silent && browserOnline) {
+          consecutiveNetworkFailuresRef.current += 1;
+          if (consecutiveNetworkFailuresRef.current < 2) {
+            // Tolera uma oscilação pontual em segundo plano antes de exibir o banner Offline
+            silentRetryTimerRef.current = window.setTimeout(() => {
+              silentRetryTimerRef.current = null;
+              void triggerSync(false, true);
+            }, 4_000);
+          } else {
+            setSyncState('offline');
+          }
+        } else {
+          consecutiveNetworkFailuresRef.current = 0;
+          setSyncState('offline');
+          if (isManual) {
+            void NativeBridge.hapticLightImpact();
+          }
         }
       } else if (result.success) {
+        consecutiveNetworkFailuresRef.current = 0;
         if (result.lists && result.tasks) {
           listsRef.current = result.lists;
           tasksRef.current = result.tasks;
@@ -601,7 +652,11 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
       }
     } catch (err: unknown) {
       console.warn('Erro ao sincronizar com Cloudflare D1:', err);
-      setSyncState('offline');
+      if (isNetworkOrOfflineError(err)) {
+        setSyncState('offline');
+      } else {
+        setSyncState('synced');
+      }
       if (!silent) {
         reportDbError({
           operation: 'Sincronização',
@@ -682,9 +737,11 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
   // Sincronização automática leve para colaboração (ao retomar foco/aba e polling adaptativo: 12s em compartilhados, 30s no restante)
   useEffect(() => {
     const AUTO_SYNC_THROTTLE_MS = 10_000;
+    const RESUME_NETWORK_DELAY_MS = 500;
     const POLL_INTERVAL_MS = isViewingSharedContext ? 12_000 : 30_000;
+    let resumeTimerId: number | null = null;
 
-    const syncIfVisible = () => {
+    const scheduleSyncOnResume = () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
         return;
       }
@@ -694,17 +751,30 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
       if (Date.now() - lastAutoSyncAtRef.current < AUTO_SYNC_THROTTLE_MS) {
         return;
       }
-      void triggerSync(false, true);
+      if (resumeTimerId !== null) {
+        window.clearTimeout(resumeTimerId);
+      }
+      // Pequeno atraso para a pilha de rede do SO reconectar após voltar do background (iOS/Android/PWA)
+      resumeTimerId = window.setTimeout(() => {
+        resumeTimerId = null;
+        if (
+          typeof document !== 'undefined' &&
+          document.visibilityState === 'visible' &&
+          (typeof navigator === 'undefined' || navigator.onLine)
+        ) {
+          void triggerSync(false, true);
+        }
+      }, RESUME_NETWORK_DELAY_MS);
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        syncIfVisible();
+        scheduleSyncOnResume();
       }
     };
 
     const handleFocus = () => {
-      syncIfVisible();
+      scheduleSyncOnResume();
     };
 
     const intervalId = window.setInterval(() => {
@@ -720,6 +790,13 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleFocus);
     return () => {
+      if (resumeTimerId !== null) {
+        window.clearTimeout(resumeTimerId);
+      }
+      if (silentRetryTimerRef.current !== null) {
+        window.clearTimeout(silentRetryTimerRef.current);
+        silentRetryTimerRef.current = null;
+      }
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleFocus);
@@ -2366,7 +2443,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
       <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden bg-zinc-950">
         {/* Cabeçalho fixo opaco no topo no mobile (evita sombreamento/scrim do Safari/iOS) */}
         <div
-          ref={headerBarRef}
+          ref={setHeaderBarEl}
           style={{ top: 'var(--app-translate-y, 0px)' }}
           className="fixed inset-x-0 top-0 z-20 bg-zinc-950 pt-[env(safe-area-inset-top)] md:static md:z-auto md:pt-0"
         >
@@ -2404,7 +2481,12 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
         <div
           aria-hidden
           className="shrink-0 md:hidden"
-          style={{ height: headerHeight > 0 ? headerHeight : 'env(safe-area-inset-top)' }}
+          style={{
+            height:
+              headerHeight > 0
+                ? `${headerHeight}px`
+                : 'calc(env(safe-area-inset-top, 0px) + 4rem)',
+          }}
         />
 
         {/* Banner de Senha Temporária */}

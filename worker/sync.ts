@@ -939,9 +939,20 @@ async function mutationToStatements(
   return { statements, skipped: false };
 }
 
+function chunkArray<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
+const D1_IN_CHUNK_SIZE = 80;
+const D1_BATCH_CHUNK_SIZE = 100;
+
 /**
  * POST /api/sync/push
- * Aplica em lote atômico as mutações pendentes do usuário autenticado (incluindo itens compartilhados com permissão editor)
+ * Aplica em lote as mutações pendentes do usuário autenticado (incluindo itens compartilhados com permissão editor)
  */
 export async function handleSyncPush(
   auth: AuthContext,
@@ -959,13 +970,17 @@ export async function handleSyncPush(
 
   const userId = auth.user.id;
   const now = Date.now();
-  const statements: D1PreparedStatement[] = [
-    ...buildEnsureSystemListsStatements(env.DB, userId, now),
-  ];
 
   const typedMutations = mutations.filter(
     (raw): raw is SyncMutationDTO => Boolean(raw && typeof raw === 'object')
   );
+
+  const needsEnsureSystemLists = typedMutations.some(
+    (m) => m.type === 'CREATE_TASK' || m.type === 'CREATE_LIST'
+  );
+  const statements: D1PreparedStatement[] = needsEnsureSystemLists
+    ? [...buildEnsureSystemListsStatements(env.DB, userId, now)]
+    : [];
 
   const needsSharedAccessCheck = typedMutations.some(
     (m) =>
@@ -978,41 +993,113 @@ export async function handleSyncPush(
     ? await loadEditorAccess(env.DB, userId)
     : null;
 
-  let appliedCount = 0;
-  let skippedCount = 0;
-  const r2KeysToDelete: string[] = [];
+  // Coleta IDs de exclusão para consulta em lote (elimina N+1 no D1 ao limpar lixeira/concluídas)
+  const deleteTaskIdsSet = new Set<string>();
+  const deleteNoteIdsSet = new Set<string>();
+  const deleteListIdsSet = new Set<string>();
 
   for (const mut of typedMutations) {
-    if (mut.type === 'DELETE_NOTE') {
-      const row = await env.DB.prepare(
-        'SELECT file_key, content FROM notes WHERE user_id = ? AND id = ?'
-      )
-        .bind(userId, mut.noteId)
-        .first<{ file_key: string | null; content: string | null }>();
-      if (row?.file_key) {
-        r2KeysToDelete.push(row.file_key);
-      }
-      if (row?.content) {
-        r2KeysToDelete.push(...extractImageR2KeysFromText(row.content));
-      }
-    } else if (mut.type === 'DELETE_TASK' && (!mut.ownerId || mut.ownerId === userId)) {
-      const row = await env.DB.prepare(
-        'SELECT description FROM tasks WHERE user_id = ? AND id = ?'
-      )
-        .bind(userId, mut.taskId)
-        .first<{ description: string | null }>();
-      if (row?.description) {
-        r2KeysToDelete.push(...extractImageR2KeysFromText(row.description));
-      }
+    if (mut.type === 'DELETE_TASK' && (!mut.ownerId || mut.ownerId === userId)) {
+      deleteTaskIdsSet.add(mut.taskId);
+    } else if (mut.type === 'DELETE_NOTE') {
+      deleteNoteIdsSet.add(mut.noteId);
     } else if (mut.type === 'DELETE_LIST') {
-      const taskRows = await env.DB.prepare(
-        'SELECT description FROM tasks WHERE user_id = ? AND list_id = ?'
-      )
-        .bind(userId, mut.listId)
-        .all<{ description: string | null }>();
-      for (const r of taskRows.results ?? []) {
-        r2KeysToDelete.push(...extractImageR2KeysFromText(r.description));
+      deleteListIdsSet.add(mut.listId);
+    }
+  }
+
+  const deleteTaskIds = Array.from(deleteTaskIdsSet);
+  const deleteNoteIds = Array.from(deleteNoteIdsSet);
+  const deleteListIds = Array.from(deleteListIdsSet);
+
+  const r2KeysToDelete: string[] = [];
+  const lookupStatements: Array<{
+    kind: 'note' | 'task';
+    stmt: D1PreparedStatement;
+  }> = [];
+
+  for (const chunk of chunkArray(deleteNoteIds, D1_IN_CHUNK_SIZE)) {
+    const placeholders = chunk.map(() => '?').join(', ');
+    lookupStatements.push({
+      kind: 'note',
+      stmt: env.DB.prepare(
+        `SELECT file_key, content FROM notes WHERE user_id = ? AND id IN (${placeholders})`
+      ).bind(userId, ...chunk),
+    });
+  }
+
+  for (const chunk of chunkArray(deleteTaskIds, D1_IN_CHUNK_SIZE)) {
+    const placeholders = chunk.map(() => '?').join(', ');
+    lookupStatements.push({
+      kind: 'task',
+      stmt: env.DB.prepare(
+        `SELECT description FROM tasks WHERE user_id = ? AND id IN (${placeholders})`
+      ).bind(userId, ...chunk),
+    });
+  }
+
+  for (const chunk of chunkArray(deleteListIds, D1_IN_CHUNK_SIZE)) {
+    const placeholders = chunk.map(() => '?').join(', ');
+    lookupStatements.push({
+      kind: 'task',
+      stmt: env.DB.prepare(
+        `SELECT description FROM tasks WHERE user_id = ? AND list_id IN (${placeholders})`
+      ).bind(userId, ...chunk),
+    });
+  }
+
+  if (lookupStatements.length > 0) {
+    const lookupResults = await env.DB.batch(lookupStatements.map((item) => item.stmt));
+    for (let i = 0; i < lookupStatements.length; i++) {
+      const kind = lookupStatements[i]!.kind;
+      const rows = (lookupResults[i]?.results ?? []) as Record<string, unknown>[];
+      if (kind === 'note') {
+        for (const row of rows) {
+          if (typeof row.file_key === 'string' && row.file_key) {
+            r2KeysToDelete.push(row.file_key);
+          }
+          if (typeof row.content === 'string' && row.content) {
+            r2KeysToDelete.push(...extractImageR2KeysFromText(row.content));
+          }
+        }
+      } else {
+        for (const row of rows) {
+          if (typeof row.description === 'string' && row.description) {
+            r2KeysToDelete.push(...extractImageR2KeysFromText(row.description));
+          }
+        }
       }
+    }
+  }
+
+  // Agrupa exclusões em massa (DELETE_TASK / DELETE_NOTE) em queries IN (...) quando não há recriação posterior no mesmo lote
+  const recreatedTaskIds = new Set<string>();
+  const recreatedNoteIds = new Set<string>();
+  for (const mut of typedMutations) {
+    if (mut.type === 'CREATE_TASK') recreatedTaskIds.add(mut.task.id);
+    if (mut.type === 'CREATE_NOTE') recreatedNoteIds.add(mut.note.id);
+  }
+
+  const bulkDeleteTaskIds = deleteTaskIds.filter((id) => !recreatedTaskIds.has(id));
+  const bulkDeleteTaskSet = new Set(bulkDeleteTaskIds);
+  const bulkDeleteNoteIds = deleteNoteIds.filter((id) => !recreatedNoteIds.has(id));
+  const bulkDeleteNoteSet = new Set(bulkDeleteNoteIds);
+
+  let appliedCount = 0;
+  let skippedCount = 0;
+
+  for (const mut of typedMutations) {
+    if (
+      mut.type === 'DELETE_TASK' &&
+      (!mut.ownerId || mut.ownerId === userId) &&
+      bulkDeleteTaskSet.has(mut.taskId)
+    ) {
+      appliedCount += 1;
+      continue;
+    }
+    if (mut.type === 'DELETE_NOTE' && bulkDeleteNoteSet.has(mut.noteId)) {
+      appliedCount += 1;
+      continue;
     }
 
     const result = await mutationToStatements(env.DB, userId, mut, access);
@@ -1024,8 +1111,29 @@ export async function handleSyncPush(
     }
   }
 
-  if (statements.length > 0) {
-    await env.DB.batch(statements);
+  for (const chunk of chunkArray(bulkDeleteTaskIds, D1_IN_CHUNK_SIZE)) {
+    const placeholders = chunk.map(() => '?').join(', ');
+    statements.push(
+      env.DB.prepare(
+        `DELETE FROM task_shares WHERE owner_id = ? AND task_id IN (${placeholders})`
+      ).bind(userId, ...chunk),
+      env.DB.prepare(
+        `DELETE FROM tasks WHERE user_id = ? AND id IN (${placeholders})`
+      ).bind(userId, ...chunk)
+    );
+  }
+
+  for (const chunk of chunkArray(bulkDeleteNoteIds, D1_IN_CHUNK_SIZE)) {
+    const placeholders = chunk.map(() => '?').join(', ');
+    statements.push(
+      env.DB.prepare(
+        `DELETE FROM notes WHERE user_id = ? AND id IN (${placeholders})`
+      ).bind(userId, ...chunk)
+    );
+  }
+
+  for (const stmtChunk of chunkArray(statements, D1_BATCH_CHUNK_SIZE)) {
+    await env.DB.batch(stmtChunk);
   }
 
   if (r2KeysToDelete.length > 0) {

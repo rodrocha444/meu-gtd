@@ -17,6 +17,22 @@ if (typeof document !== 'undefined') {
   }
 }
 
+// Recuperação automática para falhas de carregamento de chunks dinâmicos após novo deploy
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    const key = 'meu_gtd_preload_recovery_ts';
+    try {
+      const last = Number(sessionStorage.getItem(key) || '0');
+      if (Date.now() - last < 30000) return;
+      sessionStorage.setItem(key, String(Date.now()));
+    } catch {
+      // ignora restrições de sessionStorage
+    }
+    window.location.reload();
+  });
+}
+
 initPwaUpdater();
 
 const rootElement = document.getElementById('root');

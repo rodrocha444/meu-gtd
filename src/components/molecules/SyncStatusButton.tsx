@@ -19,12 +19,12 @@ export const SyncStatusButton: React.FC<SyncStatusButtonProps> = ({
   <button
     type="button"
     onClick={onClick}
-    title={
+    aria-label={
       pendingCount > 0
         ? `${pendingCount} alteração(ões) salva(s) localmente aguardando sincronização`
         : syncState === 'offline'
         ? 'Dispositivo desconectado (modo offline local-first ativo)'
-        : 'Conectado e sincronizado com o Turso Cloud'
+        : 'Conectado e sincronizado com a nuvem'
     }
     className={`w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors border ${
       syncState === 'offline'

@@ -106,9 +106,37 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // Rotas não-API são servidas pelos Static Assets (SPA)
+    // Rotas não-API que não bateram em nenhum arquivo estático em dist/
     if (!url.pathname.startsWith('/api/')) {
-      return env.ASSETS.fetch(request);
+      const isStaticAssetRequest =
+        url.pathname.startsWith('/assets/') ||
+        /\/[^/]+\.[a-z0-9]{1,10}$/i.test(url.pathname);
+
+      // Nunca retornar index.html (text/html) para JS/CSS/mídia ausentes
+      if (isStaticAssetRequest) {
+        return new Response('Not Found', {
+          status: 404,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
+
+      // Fallback SPA apenas para rotas de navegação (GET/HEAD)
+      if (request.method === 'GET' || request.method === 'HEAD') {
+        const spaUrl = new URL('/', url.origin);
+        const spaResponse = await env.ASSETS.fetch(new Request(spaUrl, request));
+        const headers = new Headers(spaResponse.headers);
+        headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return new Response(spaResponse.body, {
+          status: spaResponse.status,
+          statusText: spaResponse.statusText,
+          headers,
+        });
+      }
+
+      return new Response('Not Found', { status: 404 });
     }
 
     const corsHeaders = buildCorsHeaders(request, env);

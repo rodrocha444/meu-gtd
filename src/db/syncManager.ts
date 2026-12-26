@@ -20,8 +20,11 @@ import { ApiError } from '../lib/api';
 import type { ShareInvitation, UITask, UIList } from '../types/task';
 import type { UINote, UINoteFolder } from '../types/note';
 
+const PUSH_BATCH_SIZE = 150;
+
 /**
  * Envia as mutações locais acumuladas para a API Cloudflare Worker / D1 (Push)
+ * em lotes controlados para evitar timeout em exclusões em massa.
  */
 export async function pushPendingMutations(): Promise<{
   pushedCount: number;
@@ -30,13 +33,21 @@ export async function pushPendingMutations(): Promise<{
   const pending = getPendingMutations();
   if (pending.length === 0) return { pushedCount: 0, skippedCount: 0 };
 
-  const response = await pushMutationsToApi(pending);
+  let totalPushed = 0;
+  let totalSkipped = 0;
 
-  // Se o envio ocorreu sem erros, remove as mutações processadas da fila
-  removeMutations(pending.map((m) => m.id));
+  for (let i = 0; i < pending.length; i += PUSH_BATCH_SIZE) {
+    const batch = pending.slice(i, i + PUSH_BATCH_SIZE);
+    const response = await pushMutationsToApi(batch);
+    // Remove imediatamente o lote já aplicado no servidor
+    removeMutations(batch.map((m) => m.id));
+    totalPushed += batch.length;
+    totalSkipped += response.skippedCount ?? 0;
+  }
+
   return {
-    pushedCount: pending.length,
-    skippedCount: response.skippedCount ?? 0,
+    pushedCount: totalPushed,
+    skippedCount: totalSkipped,
   };
 }
 
@@ -260,9 +271,38 @@ export function reconcileNoteFoldersWithLocal(
 
 let inFlightSyncPromise: Promise<SyncResult> | null = null;
 
+const TRANSIENT_RETRY_DELAY_MS = 1_200;
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function isRetryableSyncError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    if (err.isUnauthorized) return false;
+    if (err.isNetworkError) return true;
+    // Erros transitórios de gateway/disponibilidade do Cloudflare
+    return err.status === 502 || err.status === 503 || err.status === 504;
+  }
+  return true;
+}
+
+function isOfflineNetworkError(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return true;
+  }
+  if (err instanceof ApiError) {
+    return err.isNetworkError || err.status === 0;
+  }
+  return true;
+}
+
 export interface SyncResult {
   success: boolean;
   offline: boolean;
+  isServerError?: boolean;
   pushedCount: number;
   skippedCount?: number;
   lists?: UIList[];
@@ -290,6 +330,7 @@ export async function performFullSync(
     return {
       success: false,
       offline: true,
+      isServerError: false,
       pushedCount: 0,
       lists: currentLocalLists,
       tasks: currentLocalTasks,
@@ -299,52 +340,80 @@ export async function performFullSync(
   }
 
   inFlightSyncPromise = (async () => {
-    try {
-      // 1. PUSH: Envia todas as alterações pendentes da fila para o Worker/D1
-      const { pushedCount, skippedCount } = await pushPendingMutations();
+    let lastError: unknown = null;
 
-      // 2. PULL: Baixa versão atualizada da nuvem
-      const remote = await pullAllFromApi();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        // 1. PUSH: Envia todas as alterações pendentes da fila para o Worker/D1
+        const { pushedCount, skippedCount } = await pushPendingMutations();
 
-      // 3. RECONCILE: Mescla com Last-Write-Wins e proteção contra dados perdidos
-      const mergedLists = reconcileListsWithLocal(remote.lists, currentLocalLists);
-      const mergedTasks = reconcileTasksWithLocal(remote.tasks, currentLocalTasks);
-      const mergedFolders = reconcileNoteFoldersWithLocal(
-        remote.noteFolders,
-        currentLocalFolders
-      );
-      const mergedNotes = reconcileNotesWithLocal(remote.notes, currentLocalNotes);
+        // 2. PULL: Baixa versão atualizada da nuvem
+        const remote = await pullAllFromApi();
 
-      return {
-        success: true,
-        offline: false,
-        pushedCount,
-        skippedCount,
-        lists: mergedLists,
-        tasks: mergedTasks,
-        noteFolders: mergedFolders,
-        notes: mergedNotes,
-        pendingInvitations: remote.pendingInvitations ?? [],
-      };
-    } catch (err: unknown) {
-      if (err instanceof ApiError && err.isUnauthorized) {
-        throw err;
+        // 3. RECONCILE: Mescla com Last-Write-Wins e proteção contra dados perdidos
+        const mergedLists = reconcileListsWithLocal(remote.lists, currentLocalLists);
+        const mergedTasks = reconcileTasksWithLocal(remote.tasks, currentLocalTasks);
+        const mergedFolders = reconcileNoteFoldersWithLocal(
+          remote.noteFolders,
+          currentLocalFolders
+        );
+        const mergedNotes = reconcileNotesWithLocal(remote.notes, currentLocalNotes);
+
+        return {
+          success: true,
+          offline: false,
+          isServerError: false,
+          pushedCount,
+          skippedCount,
+          lists: mergedLists,
+          tasks: mergedTasks,
+          noteFolders: mergedFolders,
+          notes: mergedNotes,
+          pendingInvitations: remote.pendingInvitations ?? [],
+        };
+      } catch (err: unknown) {
+        if (err instanceof ApiError && err.isUnauthorized) {
+          throw err;
+        }
+        lastError = err;
+
+        const canRetry =
+          attempt === 0 &&
+          isRetryableSyncError(err) &&
+          (typeof navigator === 'undefined' || navigator.onLine);
+
+        if (canRetry) {
+          await waitMs(TRANSIENT_RETRY_DELAY_MS);
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            break;
+          }
+          continue;
+        }
+        break;
       }
-      console.warn('Falha na sincronização com o servidor (permanece offline):', err);
-      return {
-        success: false,
-        offline: true,
-        pushedCount: 0,
-        lists: currentLocalLists,
-        tasks: currentLocalTasks,
-        noteFolders: currentLocalFolders,
-        notes: currentLocalNotes,
-        error: err,
-      };
-    } finally {
-      inFlightSyncPromise = null;
     }
-  })();
+
+    const offline = isOfflineNetworkError(lastError);
+    if (offline) {
+      console.warn('Falha de rede na sincronização (modo offline):', lastError);
+    } else {
+      console.error('Erro do servidor na sincronização:', lastError);
+    }
+
+    return {
+      success: false,
+      offline,
+      isServerError: !offline,
+      pushedCount: 0,
+      lists: currentLocalLists,
+      tasks: currentLocalTasks,
+      noteFolders: currentLocalFolders,
+      notes: currentLocalNotes,
+      error: lastError,
+    };
+  })().finally(() => {
+    inFlightSyncPromise = null;
+  });
 
   return inFlightSyncPromise;
 }

@@ -121,6 +121,30 @@ export const NativeBridge = {
    * bloqueando o panning indevido do WebKit no iOS PWA Standalone.
    */
   async registerKeyboardListeners(): Promise<() => void> {
+    const VIEWPORT_CONTENT_DEFAULT =
+      'width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
+
+    // Corrige bug do WebKit (iOS Safari / PWA / WKWebView) em que a escala do viewport
+    // fica presa > 1 após girar de paisagem para retrato
+    const resetViewportScaleIfNeeded = () => {
+      const vv = window.visualViewport;
+      if (!vv || Math.abs(vv.scale - 1) <= 0.01) return;
+
+      const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+      if (!meta) return;
+
+      const baseContent = meta.getAttribute('content') || VIEWPORT_CONTENT_DEFAULT;
+      // Altera levemente e restaura no próximo frame para forçar o WebKit a recalcular scale=1
+      meta.setAttribute(
+        'content',
+        baseContent.replace(/maximum-scale=[^,\s]+/, 'maximum-scale=1.0001')
+      );
+      requestAnimationFrame(() => {
+        meta.setAttribute('content', baseContent);
+        window.scrollTo(0, 0);
+      });
+    };
+
     if (!Capacitor.isNativePlatform()) {
       // Fallback seguro com VisualViewport API para browsers móveis e PWAs (iOS Safari / PWA / Android)
       const vv = window.visualViewport;
@@ -253,14 +277,18 @@ export const NativeBridge = {
 
       const handleOrientationChange = () => {
         clearPendingTimers();
-        scheduleTimer(() => {
+        const syncAfterRotation = () => {
+          resetViewportScaleIfNeeded();
           baselineHeight = Math.max(
             window.innerHeight,
             document.documentElement.clientHeight,
             vv.height
           );
           updateOffset();
-        }, 200);
+        };
+        scheduleTimer(syncAfterRotation, 60);
+        scheduleTimer(syncAfterRotation, 220);
+        scheduleTimer(syncAfterRotation, 420);
       };
 
       const handleVisibilityOrResume = () => {
@@ -279,6 +307,7 @@ export const NativeBridge = {
       window.addEventListener('scroll', updateOffset, { passive: true });
       window.addEventListener('pageshow', updateOffset);
       window.addEventListener('orientationchange', handleOrientationChange);
+      window.screen?.orientation?.addEventListener?.('change', handleOrientationChange);
       document.addEventListener('visibilitychange', handleVisibilityOrResume);
       document.addEventListener('focusin', handleFocusIn, true);
       window.addEventListener('blur', handleBlur, true);
@@ -292,6 +321,7 @@ export const NativeBridge = {
         window.removeEventListener('scroll', updateOffset);
         window.removeEventListener('pageshow', updateOffset);
         window.removeEventListener('orientationchange', handleOrientationChange);
+        window.screen?.orientation?.removeEventListener?.('change', handleOrientationChange);
         document.removeEventListener('visibilitychange', handleVisibilityOrResume);
         document.removeEventListener('focusin', handleFocusIn, true);
         window.removeEventListener('blur', handleBlur, true);
@@ -325,6 +355,28 @@ export const NativeBridge = {
       }
     };
 
+    const nativeRotationTimers = new Set<number>();
+    const handleNativeOrientationChange = () => {
+      nativeRotationTimers.forEach((id) => window.clearTimeout(id));
+      nativeRotationTimers.clear();
+      [60, 220, 420].forEach((delay) => {
+        const id = window.setTimeout(() => {
+          nativeRotationTimers.delete(id);
+          resetViewportScaleIfNeeded();
+          if (window.scrollY !== 0 || window.scrollX !== 0) {
+            window.scrollTo(0, 0);
+          }
+        }, delay);
+        nativeRotationTimers.add(id);
+      });
+    };
+
+    window.addEventListener('orientationchange', handleNativeOrientationChange);
+    window.screen?.orientation?.addEventListener?.(
+      'change',
+      handleNativeOrientationChange
+    );
+
     const willShowSub = await Keyboard.addListener('keyboardWillShow', (info) => {
       applyNativeKeyboardHeight(info.keyboardHeight);
     });
@@ -341,6 +393,13 @@ export const NativeBridge = {
     );
 
     return () => {
+      nativeRotationTimers.forEach((id) => window.clearTimeout(id));
+      nativeRotationTimers.clear();
+      window.removeEventListener('orientationchange', handleNativeOrientationChange);
+      window.screen?.orientation?.removeEventListener?.(
+        'change',
+        handleNativeOrientationChange
+      );
       void willShowSub.remove();
       void didShowSub.remove();
       void willHideSub.remove();

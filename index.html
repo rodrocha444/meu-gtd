@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <!-- PWA Web App Manifest -->
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -29,6 +29,54 @@
     <meta name="theme-color" content="#09090b" />
     <meta name="format-detection" content="telephone=no" />
     <title>Meu GTD — Task Manager</title>
+    <script>
+      // Auto-recuperação caso o PWA abra um index.html em cache apontando para chunks antigos
+      (function () {
+        var RECOVERY_KEY = 'meu_gtd_asset_recovery_ts';
+        function recoverFromStaleAssets() {
+          try {
+            var last = Number(sessionStorage.getItem(RECOVERY_KEY) || '0');
+            if (Date.now() - last < 30000) return;
+            sessionStorage.setItem(RECOVERY_KEY, String(Date.now()));
+          } catch (_) {}
+
+          var tasks = [];
+          if ('caches' in window) {
+            tasks.push(
+              caches.keys().then(function (keys) {
+                return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+              }).catch(function () {})
+            );
+          }
+          if ('serviceWorker' in navigator) {
+            tasks.push(
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (r) { return r.update().catch(function () {}); }));
+              }).catch(function () {})
+            );
+          }
+          Promise.all(tasks).finally(function () {
+            window.location.reload();
+          });
+        }
+
+        window.addEventListener(
+          'error',
+          function (event) {
+            var target = event && event.target;
+            if (
+              target &&
+              target.tagName === 'SCRIPT' &&
+              typeof target.src === 'string' &&
+              target.src.indexOf('/assets/') !== -1
+            ) {
+              recoverFromStaleAssets();
+            }
+          },
+          true
+        );
+      })();
+    </script>
   </head>
   <body class="bg-zinc-950 text-zinc-100 antialiased overflow-hidden select-none">
     <div id="root"></div>

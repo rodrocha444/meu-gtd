@@ -36,19 +36,10 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: false,
-      includeAssets: [
-        'favicon.ico',
-        'icon.svg',
-        'favicon-32x32.png',
-        'apple-touch-icon.png',
-        'apple-touch-icon-180x180.png',
-        'apple-touch-icon-precomposed.png',
-        'pwa-192x192.png',
-        'pwa-512x512.png',
-      ],
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,woff,woff2}'],
-        navigateFallbackDenylist: [/^\/api\//],
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,webmanifest,woff,woff2}'],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        navigateFallbackDenylist: [/^\/api\//, /^\/assets\//, /\/[^/?]+\.[^/?]+$/],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,

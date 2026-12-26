@@ -107,8 +107,10 @@ html {
   touch-action: manipulation;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-size-adjust: auto;
-  -webkit-text-size-adjust: auto;
+  /* 100% evita inflação automática de texto ao rotacionar paisagem <-> retrato no iOS,
+     mantendo o Dynamic Type (-apple-system-body) e o Font Scale do Android ativos */
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {

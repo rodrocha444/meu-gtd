@@ -838,7 +838,46 @@ export const SpreadsheetEditorSheet: React.FC<SpreadsheetEditorSheetProps> = ({
     });
   };
 
-  // Exportar / Importar CSV
+  // Exportar / Importar CSV e PDF
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  const handleExportPdf = async () => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const { exportSheetsToPdf } = await import('../../utils/spreadsheetPdfExport');
+      await exportSheetsToPdf({
+        title: title.trim() || activeSheet.name || 'Planilha',
+        sheets: [activeSheet],
+        evaluatedBySheetId: { [activeSheet.id]: evaluated },
+      });
+      showToast('Arquivo PDF exportado');
+    } catch (err) {
+      console.error('[Spreadsheet PDF Export]', err);
+      showToast('Erro ao gerar PDF');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleExportAllPdf = async () => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const { exportWorkbookToPdf } = await import('../../utils/spreadsheetPdfExport');
+      await exportWorkbookToPdf(
+        title.trim() || activeSheet.name || 'Planilha',
+        workbook
+      );
+      showToast(`PDF exportado (${workbook.sheets.length} abas)`);
+    } catch (err) {
+      console.error('[Spreadsheet PDF Export All]', err);
+      showToast('Erro ao gerar PDF');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   const handleExportCsv = () => {
     const csv = sheetToCsv(activeSheet, evaluated);
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
@@ -1106,6 +1145,14 @@ export const SpreadsheetEditorSheet: React.FC<SpreadsheetEditorSheetProps> = ({
           }}
           onToggleSearch={() => setShowSearch((prev) => !prev)}
           onExportCsv={handleExportCsv}
+          onExportPdf={() => {
+            void handleExportPdf();
+          }}
+          onExportAllPdf={() => {
+            void handleExportAllPdf();
+          }}
+          sheetCount={workbook.sheets.length}
+          isExportingPdf={isExportingPdf}
           onImportCsv={handleImportCsv}
           onApplyTemplate={handleApplyTemplate}
         />

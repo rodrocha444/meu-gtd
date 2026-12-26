@@ -16,6 +16,7 @@ import { API_TIMEOUT_MS, apiRequest } from '../lib/api';
  */
 
 export const DB_OPERATION_TIMEOUT_MS = API_TIMEOUT_MS;
+export const SYNC_OPERATION_TIMEOUT_MS = 25_000;
 
 export interface TaskRecordUI {
   id: string;
@@ -133,7 +134,7 @@ export async function pullAllFromApi(): Promise<PullApiResponse> {
   return apiRequest<PullApiResponse>('/api/sync/pull', {
     method: 'GET',
     auth: true,
-    timeoutMs: DB_OPERATION_TIMEOUT_MS,
+    timeoutMs: SYNC_OPERATION_TIMEOUT_MS,
   });
 }
 
@@ -147,7 +148,7 @@ export async function pushMutationsToApi(
     method: 'POST',
     auth: true,
     body: { mutations },
-    timeoutMs: DB_OPERATION_TIMEOUT_MS,
+    timeoutMs: SYNC_OPERATION_TIMEOUT_MS,
   });
 }
 

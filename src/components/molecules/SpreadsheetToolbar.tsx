@@ -10,8 +10,11 @@ import {
   Columns,
   Download,
   Eraser,
+  FileSpreadsheet,
+  FileText,
   Italic,
   LayoutTemplate,
+  Loader2,
   Lock,
   PaintBucket,
   Palette,
@@ -57,6 +60,10 @@ interface SpreadsheetToolbarProps {
   onToggleFreezeHeader: () => void;
   onToggleSearch: () => void;
   onExportCsv: () => void;
+  onExportPdf: () => void;
+  onExportAllPdf?: () => void;
+  sheetCount?: number;
+  isExportingPdf?: boolean;
   onImportCsv: (file: File) => void;
   onApplyTemplate: (templateId: SpreadsheetTemplateId) => void;
 }
@@ -67,7 +74,8 @@ type OpenMenu =
   | 'textColor'
   | 'bgColor'
   | 'structure'
-  | 'templates';
+  | 'templates'
+  | 'export';
 
 const FORMAT_OPTIONS: ReadonlyArray<{
   value: CellFormatType;
@@ -132,6 +140,10 @@ export const SpreadsheetToolbar: React.FC<SpreadsheetToolbarProps> = ({
   onToggleFreezeHeader,
   onToggleSearch,
   onExportCsv,
+  onExportPdf,
+  onExportAllPdf,
+  sheetCount,
+  isExportingPdf = false,
   onImportCsv,
   onApplyTemplate,
 }) => {
@@ -528,15 +540,23 @@ export const SpreadsheetToolbar: React.FC<SpreadsheetToolbarProps> = ({
         </button>
         <button
           type="button"
-          aria-label="Exportar CSV"
-          onClick={() => {
-            void NativeBridge.hapticLightImpact();
-            onExportCsv();
-          }}
-          className={`${btnBase} px-2 text-zinc-300 hover:bg-zinc-800`}
+          aria-label="Exportar planilha (PDF ou CSV)"
+          disabled={isExportingPdf}
+          onClick={() => toggleMenu('export')}
+          className={`${btnBase} px-2 ${
+            openMenu === 'export'
+              ? 'bg-emerald-500/20 text-emerald-300'
+              : 'text-zinc-300 hover:bg-zinc-800'
+          } disabled:opacity-50`}
         >
-          <Download className="w-4 h-4" />
-          <span className="hidden lg:inline">Exportar</span>
+          {isExportingPdf ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <Download className="w-4 h-4" />
+          )}
+          <span className="hidden lg:inline">
+            {isExportingPdf ? 'Gerando...' : 'Exportar'}
+          </span>
         </button>
       </div>
 
@@ -699,6 +719,79 @@ export const SpreadsheetToolbar: React.FC<SpreadsheetToolbarProps> = ({
               <div className="text-2xs text-zinc-400">{tpl.desc}</div>
             </button>
           ))}
+        </div>
+      )}
+
+      {openMenu === 'export' && (
+        <div className="absolute right-2.5 top-full mt-1 z-40 w-64 rounded-2xl bg-zinc-900 border border-zinc-700/80 shadow-2xl p-1.5 space-y-1">
+          <div className="px-2.5 py-1 text-xs font-semibold text-zinc-400">
+            Exportar planilha
+          </div>
+          <button
+            type="button"
+            disabled={isExportingPdf}
+            onClick={() => {
+              void NativeBridge.hapticLightImpact();
+              setOpenMenu(null);
+              onExportPdf();
+            }}
+            className="w-full min-h-11 px-3 py-2 rounded-xl flex items-center gap-2.5 text-left hover:bg-zinc-800 transition-colors disabled:opacity-50"
+          >
+            <FileText className="w-4 h-4 text-rose-400 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-zinc-100">
+                Exportar PDF (.pdf)
+              </div>
+              <div className="text-2xs text-zinc-400">
+                Aba atual formatada para impressão
+              </div>
+            </div>
+          </button>
+
+          {(sheetCount ?? 1) > 1 && onExportAllPdf && (
+            <button
+              type="button"
+              disabled={isExportingPdf}
+              onClick={() => {
+                void NativeBridge.hapticLightImpact();
+                setOpenMenu(null);
+                onExportAllPdf();
+              }}
+              className="w-full min-h-11 px-3 py-2 rounded-xl flex items-center gap-2.5 text-left hover:bg-zinc-800 transition-colors disabled:opacity-50"
+            >
+              <FileText className="w-4 h-4 text-amber-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-zinc-100">
+                  Exportar PDF (todas as abas)
+                </div>
+                <div className="text-2xs text-zinc-400">
+                  {sheetCount} abas em um único documento
+                </div>
+              </div>
+            </button>
+          )}
+
+          <div className="h-px bg-zinc-800 my-0.5" />
+
+          <button
+            type="button"
+            onClick={() => {
+              void NativeBridge.hapticLightImpact();
+              setOpenMenu(null);
+              onExportCsv();
+            }}
+            className="w-full min-h-11 px-3 py-2 rounded-xl flex items-center gap-2.5 text-left hover:bg-zinc-800 transition-colors"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-400 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-zinc-100">
+                Exportar CSV (.csv)
+              </div>
+              <div className="text-2xs text-zinc-400">
+                Compatível com Excel e Google Sheets
+              </div>
+            </div>
+          </button>
         </div>
       )}
     </div>

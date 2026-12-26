@@ -103,16 +103,6 @@ export const NoteCard: React.FC<NoteCardProps> = ({
                     ? 'Documento PDF'
                     : 'Sem título')}
               </span>
-              {isSpreadsheet && (
-                <span className="text-2xs font-semibold px-1.5 py-0.2 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
-                  Planilha
-                </span>
-              )}
-              {isPdf && (
-                <span className="text-2xs font-bold px-1.5 py-0.2 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30 shrink-0 uppercase">
-                  PDF
-                </span>
-              )}
               {note.isPinned && (
                 <Pin className="w-3 h-3 text-amber-400 shrink-0 fill-amber-400/20" />
               )}
@@ -219,9 +209,8 @@ export const NoteCard: React.FC<NoteCardProps> = ({
           ) : isPdf ? (
             <>
               <FileText className="w-5 h-5 text-rose-400 group-hover:text-rose-300 transition-colors mb-1" />
-              <span className="px-1 py-0.2 rounded bg-rose-500/25 text-rose-200 text-2xs font-extrabold tracking-wider leading-none">
-                PDF
-              </span>
+              <div className="w-6 h-0.5 bg-rose-400/50 rounded-full mb-0.5" />
+              <div className="w-4 h-0.5 bg-rose-400/35 rounded-full" />
             </>
           ) : (
             <>
@@ -241,15 +230,8 @@ export const NoteCard: React.FC<NoteCardProps> = ({
           </div>
         )}
 
-        {/* Badge de abas para planilha */}
-        {isSpreadsheet && spreadsheetSummary && (
-          <span className="absolute -bottom-1 -right-1.5 inline-flex items-center px-1.5 py-0.2 rounded-full text-2xs font-bold bg-zinc-900/95 border border-emerald-500/40 text-emerald-300 shadow">
-            XLS
-          </span>
-        )}
-
         {/* Badge de tamanho para PDF */}
-        {isPdf && (
+        {isPdf && pdfSizeLabel && (
           <span className="absolute -bottom-1 -right-1.5 inline-flex items-center px-1.5 py-0.2 rounded-full text-2xs font-bold bg-zinc-900/95 border border-rose-500/40 text-rose-300 shadow">
             {pdfSizeLabel}
           </span>
